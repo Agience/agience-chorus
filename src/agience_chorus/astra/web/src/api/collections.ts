@@ -132,6 +132,17 @@ export function shownRole(name: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/** What a role lets someone do, in one line, read from its actions. */
+export function roleHint(actions: string[]): string {
+  const has = (a: string) => actions.includes(a);
+  if (has('admin')) return 'Can do everything, and manage who has access.';
+  if (has('share')) return 'Can add, change, delete and run artifacts, and share them.';
+  if (has('update')) return 'Can add, change and delete artifacts.';
+  if (has('create')) return 'Can read and add artifacts. Cannot change what others made.';
+  if (has('read')) return 'Can read.';
+  return '';
+}
+
 /** The Mantle role whose actions are exactly `actions`, as shown, or null when none is. */
 export function roleNamed(actions: string[], roles: Role[]): string | null {
   const match = roles.find((r) => sameKeys(r.actions, actions));
@@ -197,8 +208,17 @@ export interface ViewResult {
   owned: Record<string, number>;
 }
 
-export function runView(containerId: string, choices: ViewChoices): Promise<ViewResult> {
-  return post<ViewResult>(`/artifacts/${encodeURIComponent(containerId)}/op/view`, choices);
+/** The container's view, run on its live and archived members as the person reads them. A
+ *  member's sealed context opens only to the person, so the members go with the call and
+ *  Crystal's rules read the fields they test (a Backlog item's state) from these. */
+export async function runView(containerId: string, choices: ViewChoices): Promise<ViewResult> {
+  const [live, archived] = await Promise.all([
+    getList<ArtifactResponse>(`/artifacts/${encodeURIComponent(containerId)}/children`),
+    getList<ArtifactResponse>(`/artifacts/${encodeURIComponent(containerId)}/children`,
+      { params: { state: 'archived' } }),
+  ]);
+  return post<ViewResult>(`/artifacts/${encodeURIComponent(containerId)}/op/view`,
+    { ...choices, members: [...live, ...archived] });
 }
 
 export function getCollectionArtifact(_collectionId: string, rootId: string, _grantKey?: string): Promise<ArtifactResponse> {

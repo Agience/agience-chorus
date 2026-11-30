@@ -55,7 +55,7 @@
     }
   },
   "ui": {
-    "label": "Server Credential",
+    "label": "Server credential",
     "icon": "shield-check",
     "color": "#7c3aed",
     "badge_class": "bg-violet-100 text-violet-800",

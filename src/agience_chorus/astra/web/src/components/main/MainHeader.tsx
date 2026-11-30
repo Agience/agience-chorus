@@ -326,8 +326,8 @@ export default function HeaderBar({
             size="lg"
             variant="ghost"
             onClick={handleOpenBindings}
-            title="Workspace bindings"
-            aria-label="Open workspace bindings"
+            title="Workspace details"
+            aria-label="Workspace details"
           >
             <Link2 />
           </IconButton>

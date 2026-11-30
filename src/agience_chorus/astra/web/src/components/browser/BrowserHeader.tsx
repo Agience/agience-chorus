@@ -307,6 +307,7 @@ export default function BrowserHeader({
                   {undockedWorkspaces.map((workspace) => (
                     <DropdownMenuItem
                       key={workspace.id}
+                      data-workspace-id={workspace.id}
                       onClick={() => openWorkspaceTab(workspace.id)}
                       className="cursor-pointer truncate"
                     >

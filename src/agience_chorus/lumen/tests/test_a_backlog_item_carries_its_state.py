@@ -50,3 +50,22 @@ def test_its_number_and_key_come_from_the_collections_provider_and_do_not_change
                           .read_text(encoding="utf-8"))
     assert set(provider["context_schema"]) >= {"prefix", "width", "last"}
     assert provider["on_create"] == {"does": "number"}
+
+
+def test_only_open_items_show_by_default_and_each_later_state_is_a_chip():
+    t = json.loads(TYPE.read_text(encoding="utf-8"))
+    apart = t["view"]["apart"]
+    later = t["context_schema"]["state"]["values"][1:]
+    assert list(apart) == later
+    for state in later:
+        assert apart[state]["when"] == {"field": "context.state", "equals": state}
+        assert apart[state]["label"]
+
+
+def test_it_carries_who_works_it_and_what_it_points_at():
+    t = json.loads(TYPE.read_text(encoding="utf-8"))
+    fields = {f["path"] for f in t["ui"]["record"]["fields"]}
+    for path in ("assignee", "role", "kind", "ref", "note"):
+        spec = t["context_schema"][path]
+        assert spec["type"] == "string" and spec["mutable"] is True
+        assert path in fields

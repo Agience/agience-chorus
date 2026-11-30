@@ -4,7 +4,8 @@ import { SAFE_MARKDOWN_PREVIEW_OPTIONS } from './safeMarkdownPreview';
 
 interface MarkdownEditorProps {
   content: string;
-  onChange: (newContent: string) => void;
+  /** `pasted` is true when the change came from a paste. */
+  onChange: (newContent: string, pasted: boolean) => void;
   onBlur?: () => void;
   onEscape?: () => void;
   autoFocus?: boolean;
@@ -15,7 +16,7 @@ interface MarkdownEditorProps {
  * Uses @uiw/react-md-editor with side-by-side preview
  * 
  * @param content - Current markdown content
- * @param onChange - Callback fired on every content change
+ * @param onChange - Callback fired on every content change, saying whether it came from a paste
  * @param onBlur - Optional callback when editor loses focus
  * @param onEscape - Optional callback when Escape key is pressed
  * @param autoFocus - Whether to auto-focus editor on mount (default: true)
@@ -28,6 +29,8 @@ export function MarkdownEditor({
   autoFocus = true,
 }: MarkdownEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
+  // Set by a paste event; the change it causes reads and clears it.
+  const pastingRef = useRef(false);
 
   // Auto-focus on mount
   useEffect(() => {
@@ -75,11 +78,16 @@ export function MarkdownEditor({
     <div 
       ref={editorRef}
       onBlur={handleBlur}
+      onPasteCapture={() => { pastingRef.current = true; }}
       className="markdown-editor-wrapper"
     >
       <MDEditor
         value={content}
-        onChange={(value) => onChange(value || '')}
+        onChange={(value) => {
+          const pasted = pastingRef.current;
+          pastingRef.current = false;
+          onChange(value || '', pasted);
+        }}
         preview="live"
         previewOptions={SAFE_MARKDOWN_PREVIEW_OPTIONS}
         height={400}

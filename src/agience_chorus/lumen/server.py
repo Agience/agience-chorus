@@ -583,10 +583,13 @@ async def _workflow_runs_to(client: httpx.AsyncClient, artifact_id: str, headers
     return runs_to
 
 
-async def _titles_of(client: httpx.AsyncClient, picked: dict, headers: dict) -> dict:
+async def _titles_of(client: httpx.AsyncClient, picked: dict, headers: dict, given: Optional[dict] = None) -> dict:
     """The titles a timer's view shows for its picks (`timer.titles`), read as the person scheduling
-    it sees each artifact. An artifact it cannot read is left out, and the view shows its id."""
+    it sees each artifact. `given` holds, by pick, a context the person's own session read: a sealed
+    title reaches Lumen only this way (`_given_ctx`). An artifact it cannot read is left out, and the
+    view shows its id."""
     out = {}
+    given = given or {}
     for key, artifact_id in picked.items():
         try:
             resp = await client.get(artifact_url(MANTLE_URI, artifact_id), headers=headers)
@@ -595,7 +598,7 @@ async def _titles_of(client: httpx.AsyncClient, picked: dict, headers: dict) -> 
         if resp.status_code != 200:
             continue
         doc = resp.json()
-        name = _timers._context(doc).get("title") or doc.get("name") or doc.get("title")
+        name = _given_ctx(doc, given.get(key)).get("title") or doc.get("name") or doc.get("title")
         if name:
             out[key] = str(name)
     return out
@@ -1221,6 +1224,7 @@ async def schedule_action(
     inbox_to: Optional[str] = None,
     on_changes_in: Optional[str] = None,
     on_events: Optional[list] = None,
+    context: Optional[dict] = None,
 ) -> str:
     """
     Args:
@@ -1234,6 +1238,7 @@ async def schedule_action(
         title: The card's title.
         results_to: A container each run is recorded into.
         inbox_to: A container (usually the owner's Inbox) a failed run is raised into as an item.
+        context: The target's context as the person's session read it; its title names the target.
     """
     schedule = {k: v for k, v in (("every_minutes", every_minutes), ("daily_at", daily_at), ("at", at))
                 if v not in (None, "")}
@@ -1253,8 +1258,8 @@ async def schedule_action(
         if not results_to:
             results_to = await _workflow_runs_to(client, target_artifact_id, headers) or None
         picked = {"target": target_artifact_id, "results_to": results_to, "inbox_to": inbox_to}
-        titles = await _titles_of(client, {k: v for k, v in picked.items() if v}, headers)
-        context = {
+        titles = await _titles_of(client, {k: v for k, v in picked.items() if v}, headers, {"target": context})
+        timer_ctx = {
             "title": title or "Timer",
             "content_type": _timers.TIMER_TYPE,
             "timer": {kind: when,
@@ -1265,7 +1270,7 @@ async def schedule_action(
         }
         resp = await client.post(f"{MANTLE_URI}/artifacts", headers=headers, json={
             "container_id": workspace_id, "content_type": _timers.TIMER_TYPE,
-            "context": json.dumps(context)})
+            "context": json.dumps(timer_ctx)})
     if resp.status_code >= 400:
         return json.dumps({"error": f"could not create the timer ({resp.status_code})"})
     doc = resp.json()
@@ -1880,19 +1885,34 @@ async def workflow_catalog(workflow_id: str, context: Optional[dict] = None) -> 
             return json.dumps({"error": "no such workflow, or you cannot read it"})
         workspace_id = card.json().get("collection_id") or ""
         wf_ctx = _given_ctx(card.json(), context)
+        runs_to = str(wf_ctx.get("runs_to") or "")
+
+        async def read(url: str, params: dict) -> list:
+            return _items(await client.get(url, headers=headers, params=params))
+
+        async def nothing() -> list:
+            return []
+
+        # The workflow view shows its steps once this answers, so the reads that do not depend on one
+        # another are asked together: the answer takes as long as the slowest read, not their sum (B-1871).
         # What the platform provides is named by the node, never by what an operator says of itself.
-        listed, platform_read = await _listing(client, f"{MANTLE_URI}/artifacts/platform-operators", headers)
+        (listed, platform_read), (found, operators_read), children, run_items, workspaces = await asyncio.gather(
+            _listing(client, f"{MANTLE_URI}/artifacts/platform-operators", headers),
+            _listing(client, f"{MANTLE_URI}/artifacts/visible", headers, {
+                "content_type": _OPERATOR_TYPE, "action": "invoke", "limit": 500}),
+            read(artifact_url(MANTLE_URI, workflow_id, "children"), {"links": "*", "limit": 1000}),
+            read(artifact_url(MANTLE_URI, runs_to, "children"), {"limit": 200}) if runs_to else nothing(),
+            read(f"{MANTLE_URI}/artifacts/visible", {
+                "content_type": "application/vnd.agience.workspace+json", "limit": 500}),
+        )
         platform = {i["id"]: i.get("slug") or "" for i in listed if i.get("id")}
-        found, operators_read = await _listing(client, f"{MANTLE_URI}/artifacts/visible", headers, {
-            "content_type": _OPERATOR_TYPE, "action": "invoke", "limit": 500})
         # A platform operator the node says the person may invoke is offered even when the listing
         # has not reached it yet, read by its id.
         seen = {m.get("root_id") or m.get("id") for m in found}
-        for i in listed:
-            if i.get("id") and i.get("may_invoke") and i["id"] not in seen:
-                one = await client.get(artifact_url(MANTLE_URI, i["id"]), headers=headers)
-                if one.status_code == 200:
-                    found.append(one.json())
+        missing = [i["id"] for i in listed if i.get("id") and i.get("may_invoke") and i["id"] not in seen]
+        for one in await asyncio.gather(*(client.get(artifact_url(MANTLE_URI, i), headers=headers) for i in missing)):
+            if one.status_code == 200:
+                found.append(one.json())
         operators = []
         for m in found:
             oid = m.get("root_id") or m.get("id")
@@ -1905,8 +1925,7 @@ async def workflow_catalog(workflow_id: str, context: Optional[dict] = None) -> 
         operators.sort(key=lambda o: ({"platform": 0, "mine": 1, "shared": 2}[o["group"]], o["title"].lower()))
         # Each step's links, with the name a person knows them by.
         named = {}
-        for m in _items(await client.get(artifact_url(MANTLE_URI, workflow_id, "children"), headers=headers,
-                                         params={"links": "*", "limit": 1000})):
+        for m in children:
             if m.get("relationship"):
                 named[m["relationship"]] = {"id": m.get("root_id") or m.get("id"),
                                             "title": _ctx_of(m).get("title") or m.get("name") or ""}
@@ -1922,20 +1941,15 @@ async def workflow_catalog(workflow_id: str, context: Optional[dict] = None) -> 
                                     for k, v in args.items() if isinstance(v, str) and v.startswith(_runs.LINK)},
                           "legacy": not s.get("operator_id")})
         # The workflow's recent runs, newest first, from its Runs collection.
-        runs_to = str(wf_ctx.get("runs_to") or "")
         recent = []
-        if runs_to:
-            for m in _items(await client.get(artifact_url(MANTLE_URI, runs_to, "children"), headers=headers,
-                                             params={"limit": 200})):
-                if m.get("content_type") == _runs.RUN_TYPE:
-                    rc = _ctx_of(m)
-                    recent.append({"id": m.get("root_id") or m.get("id"), "title": rc.get("title"),
-                                   "status": rc.get("status"), "started_at": rc.get("started_at") or "",
-                                   "steps": rc.get("steps") or []})
-            recent.sort(key=lambda r: r["started_at"], reverse=True)
-        own = [w for w in _items(await client.get(f"{MANTLE_URI}/artifacts/visible", headers=headers, params={
-                   "content_type": "application/vnd.agience.workspace+json", "limit": 500}))
-               if str(w.get("created_by")) == str(me)]
+        for m in run_items:
+            if m.get("content_type") == _runs.RUN_TYPE:
+                rc = _ctx_of(m)
+                recent.append({"id": m.get("root_id") or m.get("id"), "title": rc.get("title"),
+                               "status": rc.get("status"), "started_at": rc.get("started_at") or "",
+                               "steps": rc.get("steps") or []})
+        recent.sort(key=lambda r: r["started_at"], reverse=True)
+        own = [w for w in workspaces if str(w.get("created_by")) == str(me)]
         own.sort(key=lambda w: str(w.get("created_time") or ""))
         inbox_id = own[0].get("id") if own else ""
     out = {"workspace_id": workspace_id, "operators": operators, "steps": steps, "inbox_id": inbox_id,

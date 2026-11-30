@@ -15,6 +15,8 @@ vi.mock('../api', () => {
 import { get, getList, post, patch } from '../api';
 import {
   listWorkspaces,
+  workspaceMarks,
+  withWorkspaceMarks,
   createWorkspace,
   updateWorkspace,
   addArtifactToWorkspace,
@@ -29,20 +31,74 @@ describe('api/workspaces', () => {
     vi.clearAllMocks();
   });
 
-  it('listWorkspaces asks Crystal for the workspaces the caller sees, oldest first', async () => {
-    getList.mockResolvedValueOnce([{ id: 'w1' }]);
+  // BUG-119: the list is Mantle's alone. It makes no Crystal call, so a slow or refusing Crystal
+  // cannot hold back the tabs or blank their names.
+  it('listWorkspaces reads Mantle only and makes no /types or /marks call', async () => {
+    getList.mockResolvedValueOnce([{ id: 'w1', name: 'Inbox' }]);
     const res = await listWorkspaces();
-    expect(getList).toHaveBeenCalledWith('/types/visible?content_type=application%2Fvnd.agience.workspace%2Bjson');
-    expect(res).toEqual([{ id: 'w1' }]);
+    expect(getList).toHaveBeenCalledTimes(1);
+    expect(getList).toHaveBeenCalledWith('/artifacts/visible?content_type=application%2Fvnd.agience.workspace%2Bjson');
+    expect(get).not.toHaveBeenCalled();
+    expect(res).toEqual([{ id: 'w1', name: 'Inbox' }]);
   });
 
-  it('listWorkspaces lays the marks Crystal declares over the listing by id', async () => {
-    getList.mockResolvedValueOnce([{ id: 'w1', name: 'Notes' }, { id: 'w2', name: 'Notes' }, { id: 'w3' }]);
-    get.mockResolvedValueOnce({ marks: { w1: { label_at: 'day' }, w2: { label_at: 'day' } } });
+  it('a listed workspace keeps its name, own or shared with the caller', async () => {
+    const rows = [
+      { id: 'w1', name: 'Inbox', created_by: 'b' },
+      { id: 'w2', name: 'Plans', created_by: 'b' },
+      { id: 'w3', name: "A's notes", created_by: 'a' },
+    ];
+    getList.mockResolvedValueOnce(rows);
     const res = await listWorkspaces();
+    expect(res.map((w) => w.name)).toEqual(['Inbox', 'Plans', "A's notes"]);
+  });
+
+  it('workspaceMarks names the Inbox with its trimmed actions and adds the labels', async () => {
+    getList.mockResolvedValueOnce([
+      { id: 'w1', name: 'Inbox', inbox: true, allowed_actions: ['read', 'update'] },
+      { id: 'w2', name: 'Notes', allowed_actions: ['read', 'update', 'trash', 'delete'] },
+    ]);
+    get.mockResolvedValueOnce({ marks: { w2: { label_at: 'day', label_n: 2 } } });
+    const marks = await workspaceMarks();
+    expect(getList).toHaveBeenCalledWith('/types/visible?content_type=application%2Fvnd.agience.workspace%2Bjson');
     expect(get).toHaveBeenCalledWith('/marks?content_type=application%2Fvnd.agience.workspace%2Bjson');
-    expect(res).toEqual([{ id: 'w1', name: 'Notes', label_at: 'day' },
-      { id: 'w2', name: 'Notes', label_at: 'day' }, { id: 'w3' }]);
+    expect(marks).toEqual({
+      w1: { inbox: true, allowed_actions: ['read', 'update'] },
+      w2: { label_at: 'day', label_n: 2 },
+    });
+  });
+
+  it('workspaceMarks keeps the Inbox when /marks fails', async () => {
+    getList.mockResolvedValueOnce([{ id: 'w1', inbox: true, allowed_actions: ['read'] }]);
+    get.mockRejectedValueOnce(new Error('down'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await workspaceMarks()).toEqual({ w1: { inbox: true, allowed_actions: ['read'] } });
+    warn.mockRestore();
+  });
+
+  it('workspaceMarks asks the second call only after the first, and one read at a time', async () => {
+    let answer;
+    getList.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    get.mockResolvedValue({ marks: {} });
+    const a = workspaceMarks();
+    const b = workspaceMarks();
+    expect(a).toBe(b);
+    expect(getList).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalled();
+    answer([{ id: 'w1', inbox: true }]);
+    await a;
+    expect(get).toHaveBeenCalledTimes(1);
+    getList.mockResolvedValueOnce([]);
+    await workspaceMarks();
+    expect(getList).toHaveBeenCalledTimes(2);
+  });
+
+  it('withWorkspaceMarks adds fields by id and never drops or reorders a row', () => {
+    const list = [{ id: 'w2', name: 'B' }, { id: 'w1', name: 'A', allowed_actions: ['read', 'trash'] }];
+    const out = withWorkspaceMarks(list, {
+      w1: { inbox: true, allowed_actions: ['read'] }, w9: { inbox: true }, w2: { label_at: undefined },
+    });
+    expect(out).toEqual([{ id: 'w2', name: 'B' }, { id: 'w1', name: 'A', inbox: true, allowed_actions: ['read'] }]);
   });
 
   it('a workspace and what it holds are changed through PATCH /artifacts/:id', async () => {
@@ -51,14 +107,6 @@ describe('api/workspaces', () => {
     expect(patch).toHaveBeenCalledWith('/artifacts/w1', { name: 'Plans' });
     expect(patch).toHaveBeenCalledWith('/artifacts/a1', { context: '{}' });
     expect(post).not.toHaveBeenCalled();
-  });
-
-  it('listWorkspaces still lists when Crystal gives no marks', async () => {
-    getList.mockResolvedValueOnce([{ id: 'w1' }]);
-    get.mockRejectedValueOnce(new Error('down'));
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(await listWorkspaces()).toEqual([{ id: 'w1' }]);
-    warn.mockRestore();
   });
 
   it('createWorkspace has Crystal name it, then makes it at /artifacts', async () => {

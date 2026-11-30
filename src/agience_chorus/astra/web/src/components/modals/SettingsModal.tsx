@@ -145,7 +145,7 @@ function ProfileSettings() {
       <div>
         <h3 className="text-lg font-semibold text-gray-900 mb-2">Profile</h3>
         <p className="text-sm text-gray-600">
-          Manage your account identity and linked sign-in methods.
+          Your name, your email and how you sign in.
         </p>
       </div>
 
@@ -177,9 +177,8 @@ function ProfileSettings() {
             <div className="flex items-center justify-between p-3 bg-gray-50 border border-gray-200 rounded-lg">
               <div className="flex items-center gap-3">
                 <FiKey className="w-5 h-5 text-gray-500" />
-                <span className="text-sm text-gray-800">Email &amp; Password</span>
+                <span className="text-sm text-gray-800">Email and password: active</span>
               </div>
-              <span className="text-xs text-green-600 font-medium px-2 py-0.5 bg-green-50 rounded-full">Active</span>
             </div>
           )}
 

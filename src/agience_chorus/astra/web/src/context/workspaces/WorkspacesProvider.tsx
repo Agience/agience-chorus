@@ -1,8 +1,12 @@
 import { ReactNode, useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   listWorkspaces,
+  workspaceMarks,
+  withWorkspaceMarks,
+  MARKS_WAIT_MS,
+  WorkspaceMarks,
   createWorkspace as apiCreateWorkspace,
   updateWorkspace as apiUpdateWorkspace,
   subscribeAccessChanges,
@@ -42,7 +46,15 @@ const FIRST_LIST_BACKOFF_MS = 1000;
 export function WorkspacesProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, loading, user } = useAuth();
   const { preferences, isLoading: preferencesLoading, updatePreferences } = usePreferences();
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  // The list comes from Mantle alone, so the tabs and their names never wait on Crystal (BUG-119).
+  // Crystal's marks (which workspace is the Inbox, its trimmed actions, the label days) are laid
+  // over it by id when they come back; they add fields and never drop or reorder a listed row.
+  const [listed, setListed] = useState<Workspace[]>([]);
+  const [marks, setMarks] = useState<WorkspaceMarks>({});
+  // 'pending' until the marks come back or MARKS_WAIT_MS passes; 'unavailable' after that while
+  // none have come back. Only 'ready' names the Inbox.
+  const [marksState, setMarksState] = useState<'pending' | 'ready' | 'unavailable'>('pending');
+  const workspaces = useMemo(() => withWorkspaceMarks(listed, marks), [listed, marks]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
 
   const dockedWorkspaceTabIds = useMemo(() => {
@@ -66,15 +78,39 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
   // Any read that loads the list clears the error left by a failed first load.
   const [listError, setListError] = useState<string | null>(null);
   const listSeq = useRef(0);
+  // One marks read at a time. A read asked for while one is in flight runs once after it, so
+  // rereads of the list never stack calls on the narrow hop. A failed read keeps the last marks.
+  const marksBusy = useRef(false);
+  const marksAgain = useRef(false);
+  const marksSeen = useRef(false);
+  const readMarks = useCallback(() => {
+    if (marksBusy.current) { marksAgain.current = true; return; }
+    const run = () => {
+      marksBusy.current = true;
+      workspaceMarks()
+        .then((m) => { marksSeen.current = true; setMarks(m); setMarksState('ready'); })
+        .catch((err) => {
+          console.warn('workspace marks unavailable; the list is shown without them', err);
+          if (!marksSeen.current) setMarksState('unavailable');
+        })
+        .finally(() => {
+          marksBusy.current = false;
+          if (marksAgain.current) { marksAgain.current = false; run(); }
+        });
+    };
+    run();
+  }, []);
+
   const readList = useCallback(async (): Promise<Workspace[] | null> => {
     const n = ++listSeq.current;
+    readMarks();
     const data = await listWorkspaces();
     if (n !== listSeq.current) return null;
     const list = Array.isArray(data) ? data : [];
-    setWorkspaces(list);
+    setListed(list);
     setListError(null);
     return list;
-  }, []);
+  }, [readMarks]);
 
   // Load workspaces once authenticated. A read that fails is tried again after 1 s and then 2 s,
   // since a service that is slow to answer leaves the session with no workspace and no way to make
@@ -83,6 +119,8 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (loading || !isAuthenticated) return;
     let live = true;
+    // The selection waits for the marks at most this long, then takes the first tab.
+    const cap = setTimeout(() => setMarksState(st => (st === 'pending' ? 'unavailable' : st)), MARKS_WAIT_MS);
     (async () => {
       let last: unknown;
       for (let i = 0; i < FIRST_LIST_TRIES; i++) {
@@ -102,7 +140,7 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
       toast.error('Could not load workspaces', { description });
       setListError(description);
     })();
-    return () => { live = false; };
+    return () => { live = false; clearTimeout(cap); };
   }, [isAuthenticated, loading, readList, loadAttempt]);
 
   // A workspace saved or created anywhere in the app is read again, so its name and its place in
@@ -160,27 +198,17 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
       // tester: a reload selected the workspace whose id sorts first, not the Inbox they had open.
       const last = readLastTab(user?.id);
       if (isVisible(last)) return last;
+      // Only the marks name the Inbox: nothing is chosen until they come back or the wait ends.
+      if (marksState === 'pending') return null;
       const inbox = inboxWorkspaceId(visibleWorkspaces);
       if (isVisible(inbox)) return inbox;
       return visibleWorkspaces[0]?.id || null;
     });
-  }, [dockedWorkspaceTabIds, isAuthenticated, loading, preferencesLoading, workspaces, user?.id, updatePreferences, preferences.browser]);
+  }, [dockedWorkspaceTabIds, isAuthenticated, loading, preferencesLoading, workspaces, marksState, user?.id, updatePreferences, preferences.browser]);
 
   useEffect(() => {
     writeLastTab(user?.id, activeWorkspaceId);
   }, [activeWorkspaceId, user?.id]);
-
-  // The route names the open workspace. A tab click, the selection on load, a create or a close
-  // changes `activeWorkspaceId` alone, and the Share dialog takes the item it shares from the
-  // route (review 14), so the route follows. Not while a link in the route is still being
-  // resolved: the deep-link effect below opens it, or says it cannot.
-  const navigate = useNavigate();
-  useEffect(() => {
-    if (!activeWorkspaceId) return;
-    if ((urlWorkspaceId || urlArtifactId) && !deepLinkApplied.current) return;
-    if (urlArtifactId === activeWorkspaceId && !urlWorkspaceId) return;
-    navigate(`/${encodeURIComponent(activeWorkspaceId)}`, { replace: true });
-  }, [activeWorkspaceId, urlArtifactId, urlWorkspaceId, navigate]);
 
   // Open a workspace as a tab: dock it when the tabs are an explicit list, then select it.
   const openWorkspaceTab = useCallback((id: string) => {
@@ -192,6 +220,46 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
     }
     setActiveWorkspaceId(id);
   }, [dockedWorkspaceTabIds, preferences.browser, updatePreferences]);
+
+  // The route names the open workspace. A tab click, the selection on load, a create or a close
+  // changes `activeWorkspaceId` alone, and the Share dialog takes the item it shares from the
+  // route (review 14), so the route follows. Not while a link in the route is still being
+  // resolved: the deep-link effect below opens it, or says it cannot.
+  // Leaving a workspace the route showed adds a history entry, so Back returns to it; only Back
+  // or Forward (a POP to a new entry) moves the selection to the route. The router applies a
+  // route change as a transition, so a render for another change can come first and still see
+  // the old route: a navigate already asked from that address is not asked again, and the old
+  // route never moves the selection.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const routeKey = useRef(location.key);
+  const shown = useRef<string | null>(null);
+  const asked = useRef<{ id: string; from: string } | null>(null);
+  useEffect(() => {
+    const popped = routeKey.current !== location.key && navigationType === 'POP';
+    routeKey.current = location.key;
+    if (!activeWorkspaceId) return;
+    if (urlArtifactId === activeWorkspaceId && !urlWorkspaceId) {
+      shown.current = activeWorkspaceId;
+      asked.current = null;
+      return;
+    }
+    if ((urlWorkspaceId || urlArtifactId) && !deepLinkApplied.current) return;
+    if (popped && urlArtifactId && !urlWorkspaceId && workspaces.some((w) => w.id === urlArtifactId)) {
+      shown.current = urlArtifactId;
+      openWorkspaceTab(urlArtifactId);
+      return;
+    }
+    const from = `${location.pathname}${location.search}`;
+    if (asked.current?.id === activeWorkspaceId && asked.current.from === from) return;
+    const keep = !urlWorkspaceId && !!urlArtifactId && shown.current === urlArtifactId;
+    asked.current = { id: activeWorkspaceId, from };
+    // The route had no link to resolve, or it is resolved: the address this asks for is the
+    // selection, not a link, so the deep-link effect does not open it again.
+    deepLinkApplied.current = true;
+    navigate(`/${encodeURIComponent(activeWorkspaceId)}`, { replace: !keep });
+  }, [activeWorkspaceId, urlArtifactId, urlWorkspaceId, navigate, workspaces, openWorkspaceTab, location.key, location.pathname, location.search, navigationType]);
 
   // Deep link: if URL has /:artifactId (or ?workspace=xyz) matching a
   // known workspace, activate it on first load.
@@ -223,7 +291,8 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
           const list = Array.isArray(fresh) ? fresh : [];
           if (list.some((w) => w.id === targetWsId)) {
             listSeq.current++;
-            setWorkspaces(list);
+            setListed(list);
+            readMarks();
             setListError(null);
             openWorkspaceTab(targetWsId);
             return;
@@ -235,7 +304,8 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
             const fresher = Array.isArray(again) ? again : [];
             if (!fresher.some((w) => w.id === targetWsId)) return refuse();
             listSeq.current++;
-            setWorkspaces(fresher);
+            setListed(fresher);
+            readMarks();
             setListError(null);
             openWorkspaceTab(targetWsId);
             return;
@@ -244,7 +314,7 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
         })
         .catch(refuse);
     }
-  }, [workspaces, urlArtifactId, urlWorkspaceId, openWorkspaceTab]);
+  }, [workspaces, urlArtifactId, urlWorkspaceId, openWorkspaceTab, readMarks]);
 
   // Create. A failure is toasted here with the server's reason, then rethrown so the
   // caller stops; callers need not toast again.
@@ -264,7 +334,7 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
       throw err;
     }
     listSeq.current++;
-    setWorkspaces(prev => [...prev, created]);
+    setListed(prev => [...prev, created]);
     if (dockedWorkspaceTabIds) {
       // Selected while the preference that docks it comes back, as a tab being opened is (BUG-058,
       // 2026-11-10: "New workspace" made it, then the selection fell back to the Inbox).
@@ -296,7 +366,7 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
       };
 
       const updated = await apiUpdateWorkspace(id, payload);
-      setWorkspaces(prev => prev.map(w => (w.id === updated.id ? updated : w)));
+      setListed(prev => prev.map(w => (w.id === updated.id ? updated : w)));
     },
     [workspaces]
   );
@@ -306,7 +376,7 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
     async (id: string) => {
       await trashArtifact(id);
       listSeq.current++;
-      setWorkspaces(prev => {
+      setListed(prev => {
         const remaining = withoutKey(prev, w => w.id, id);
         if (activeWorkspaceId === id) {
           const nextVisible = dockedWorkspaceTabIds
@@ -331,9 +401,11 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
     [workspaces, activeWorkspaceId]
   );
 
+  const inboxPending = marksState !== 'ready';
   const value = useMemo<WorkspacesContextType>(
     () => ({
       workspaces,
+      inboxPending,
       activeWorkspace,
       activeWorkspaceId,
       createWorkspace,
@@ -343,7 +415,7 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
       setActiveWorkspaceId,
       openWorkspaceTab,
     }),
-    [workspaces, activeWorkspace, activeWorkspaceId, createWorkspace, updateWorkspace, deleteWorkspace, restoreWorkspace, openWorkspaceTab]
+    [workspaces, inboxPending, activeWorkspace, activeWorkspaceId, createWorkspace, updateWorkspace, deleteWorkspace, restoreWorkspace, openWorkspaceTab]
   );
 
   return (

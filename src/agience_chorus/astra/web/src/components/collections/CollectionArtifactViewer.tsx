@@ -263,6 +263,7 @@ export default function CollectionArtifactViewer({
       const created = await addArtifactToWorkspace(collectionId, {
         content: '',
         content_type: contentType,
+        beside: memberItemsRef.current.map((m) => artifactTitle(m)),
       }) as Artifact;
       await reloadArtifacts();
       onOpenArtifact?.(created, type?.states.includes('edit') ? { startInEditMode: true } : undefined);

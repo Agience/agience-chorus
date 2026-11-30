@@ -4,7 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import InviteClaimPage from '../InviteClaimPage';
 
-const { getMock, postMock, contextMock, claimInviteMock } = vi.hoisted(() => ({
+const { getMock, postMock, contextMock, claimInviteMock, rolesMock } = vi.hoisted(() => ({
+  rolesMock: vi.fn(),
   getMock: vi.fn(),
   postMock: vi.fn(),
   contextMock: vi.fn(),
@@ -19,6 +20,12 @@ vi.mock('../../api/api', () => ({
 
 vi.mock('../../api/authority', () => ({
   inviteContext: (...args: unknown[]) => contextMock(...args),
+}));
+
+// The roles Mantle offers, which name an invite's actions (BUG-134).
+vi.mock('../../api/collections', async (orig) => ({
+  ...(await orig<typeof import('../../api/collections')>()),
+  listRoles: () => rolesMock(),
 }));
 
 vi.mock('../../api/artifacts', () => ({
@@ -56,6 +63,28 @@ describe('InviteClaimPage', () => {
     postMock.mockReset();
     postMock.mockResolvedValue({ sent: true });
     sessionStorage.clear();
+    rolesMock.mockReset();
+    rolesMock.mockResolvedValue([]);
+  });
+
+  it('names the access by the Mantle role whose actions it grants', async () => {
+    rolesMock.mockResolvedValue([{ name: 'viewer', actions: ['read'] },
+                                 { name: 'admin', actions: ['read', 'update', 'delete', 'invoke', 'admin'] }]);
+    renderPage();
+
+    expect(await screen.findByText('Viewer')).toBeInTheDocument();
+    expect(screen.queryByText('read')).not.toBeInTheDocument();
+  });
+
+  it('shows no raw actions while the roles are still being read, then the role', async () => {
+    let answer: (r: unknown) => void = () => {};
+    rolesMock.mockReturnValue(new Promise((r) => { answer = r; }));
+    renderPage();
+
+    expect(await screen.findByText('Accept this invite?')).toBeInTheDocument();
+    expect(screen.queryByText('read')).not.toBeInTheDocument();
+    answer([{ name: 'viewer', actions: ['read'] }]);
+    expect(await screen.findByText('Viewer')).toBeInTheDocument();
   });
 
   it('shows what is being claimed, read from Origin, and sends no claim before the click', async () => {
@@ -63,7 +92,7 @@ describe('InviteClaimPage', () => {
 
     expect(await screen.findByText('Accept this invite?')).toBeInTheDocument();
     expect(screen.getByText('col-42')).toBeInTheDocument();
-    expect(screen.getByText('read')).toBeInTheDocument();
+    expect(await screen.findByText('read')).toBeInTheDocument();
     expect(contextMock).toHaveBeenCalledWith('tok-1');
     expect(getMock).not.toHaveBeenCalled();                 // the token never reaches Mantle
     expect(claimInviteMock).not.toHaveBeenCalled();

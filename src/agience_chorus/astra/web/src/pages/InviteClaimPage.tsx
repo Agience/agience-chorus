@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth';
 import { get, post } from '../api/api';
 import { claimInvite } from '../api/artifacts';
 import { inviteContext } from '../api/authority';
+import { listRoles, roleNamed, type Role } from '../api/collections';
 import { SessionTokenRefused } from '../auth/sessionToken';
 import { toast } from 'sonner';
 
@@ -63,6 +64,12 @@ export default function InviteClaimPage() {
   const [verifySent, setVerifySent] = useState(false);
   const [message, setMessage] = useState('');
   const [details, setDetails] = useState<InviteDetails | null>(null);
+  // The roles Mantle offers name the invite's actions. Null until Mantle answers, so the page
+  // never shows raw actions for a role it has not read yet.
+  const [roles, setRoles] = useState<Role[] | null>(null);
+  useEffect(() => {
+    if (isAuthenticated) listRoles().then(setRoles, () => setRoles([]));
+  }, [isAuthenticated]);
 
   const claimedRef = useRef(false);
   // Set when the page is left, so a wait for access in flight stops asking Mantle.
@@ -231,7 +238,7 @@ export default function InviteClaimPage() {
                       <div><dt className="inline font-medium">Resource: </dt><dd className="inline font-mono break-all">{details.resource_id}</dd></div>
                     )}
                     {details.actions?.length ? (
-                      <div><dt className="inline font-medium">Access: </dt><dd className="inline">{details.actions.join(', ')}</dd></div>
+                      <div><dt className="inline font-medium">Access: </dt><dd className="inline">{roles === null ? 'Loading...' : roleNamed(details.actions, roles) ?? details.actions.join(', ')}</dd></div>
                     ) : null}
                   </dl>
                 )}

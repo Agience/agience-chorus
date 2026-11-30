@@ -34,5 +34,27 @@ async def test_a_target_the_person_cannot_read_is_left_to_its_id(monkeypatch):
     world = Scheduling({"title": "One step", "run": {"type": "mcp-tool", "server": "sage", "tool": "x"}})
     monkeypatch.setattr(L.httpx, "AsyncClient", world.client())
     monkeypatch.setattr(L, "_require_user_headers", lambda: {"Authorization": "Bearer d"})
-    await L.schedule_action("ws-1", "gone", every_minutes=30)
+    await L.schedule_action("ws-1", "gone", every_minutes=30, context={"title": "Not theirs"})
     assert "titles" not in _timer_of(world)
+
+
+@pytest.mark.asyncio
+async def test_a_sealed_workflow_takes_its_title_from_the_persons_context(monkeypatch):
+    # Lumen's persona delegation opens no sealed field: Mantle shows it the workflow with no context.
+    # The title comes from the context the person's own session read, as the run tools take it.
+    world = Scheduling({})
+    world.docs["wf"] = {"id": "wf", "collection_id": "ws-1"}
+    monkeypatch.setattr(L.httpx, "AsyncClient", world.client())
+    monkeypatch.setattr(L, "_require_user_headers", lambda: {"Authorization": "Bearer d"})
+    await L.schedule_action("ws-1", "wf", every_minutes=30, results_to="runs-1",
+                            context={"title": "Acceptance workflow", "run": {"type": "workflow", "steps": []}})
+    assert _timer_of(world)["titles"]["target"] == "Acceptance workflow"
+
+
+def test_create_timer_passes_the_workflows_context():
+    from pathlib import Path
+    view = (Path(L.__file__).parent / "ui" / "application" / "vnd.agience.transform+json" / "view.html").read_text(
+        encoding="utf-8")
+    call = view[view.index("$('schedule').onclick"):]
+    call = call[:call.index("tool('schedule_action'")]
+    assert "context: ctx" in call

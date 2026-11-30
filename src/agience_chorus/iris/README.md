@@ -40,7 +40,7 @@ Declared placeholders (registered, raise `NotImplementedError`):
 | `proxy_tool` | Proxy an MCP tool call through a registered endpoint. Forwards the tool invocation to a remote MCP server and returns the result |
 
 > `create_webhook` is not a registered tool. Inbound keys are live in Mantle (`check_inbound_nonce`,
-> wired into `POST /artifacts`); no mantle route mints an inbound key for a card, so a wrapper here
+> wired into `POST /artifacts`); no mantle route mints an inbound key for an artifact, so a wrapper here
 > would have nothing to call. See `server.py` for the current registrations.
 
 `tunnel` is not a registered tool. The word remains in `server.py:134`, inside the

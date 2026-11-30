@@ -201,6 +201,8 @@ from agience_chorus.astra import market_ingest, market_sources
 
 #: A connector is an artifact so a sync is reproducible from the store, not from call arguments.
 CONNECTOR_CT = "application/vnd.agience.connector+json"
+AUTHORSHIP_CLAIM_CT = "application/vnd.agience.authorship-claim+json"
+AUTHORSHIP_EXPORT_FORMAT = "agience-authorship-export/1"
 
 #: Only connectors with a working fetcher. Deliberately does not list google_drive/gmail/slack/notion:
 #: naming a type this tool cannot run would advertise a capability that does not exist. Credentialed
@@ -714,6 +716,160 @@ async def apply_metadata(
         "artifact_id": artifact_id,
         "fields_applied": list(new_meta.keys()),
     })
+
+
+# ---------------------------------------------------------------------------
+# Tools: write_document, check_authorship_claim (FR-044)
+# ---------------------------------------------------------------------------
+
+from agience_chorus.astra import authorship as _authorship
+
+
+async def _read_document(artifact_id: str) -> tuple[dict, str, str | None]:
+    """The artifact, its full text and its `ETag`. Text Mantle keeps in the object store is fetched, so the
+    record is never diffed against an empty stand-in for a long document."""
+    async with httpx.AsyncClient() as client:
+        resp = await client.get(artifact_url(MANTLE_URI, artifact_id), headers=_require_user_headers(), timeout=30)
+        resp.raise_for_status()
+        artifact, etag = resp.json(), resp.headers.get("ETag")
+        text = artifact.get("content") or ""
+        if not text and artifact.get("content_ref"):
+            url = await _get_workspace_artifact_content_url("", artifact_id)
+            if url:
+                body = await client.get(url, timeout=60)
+                body.raise_for_status()
+                text = body.text
+    return artifact, text, etag
+
+
+def _write_origin(operator: str, model: str, prompt: str) -> dict:
+    token = _auth.request_user_token.get("")
+    try:
+        from jose import jwt as _jose
+        claims = _jose.get_unverified_claims(token) if token else None  # verified by the middleware
+    except Exception:
+        claims = None
+    grant_key = bool(_auth.request_caller_token.get(""))
+    declared = {"operator": operator, "model": model or None, "prompt": prompt or None} if operator else None
+    return _authorship.origin_from_claims(claims, grant_key=grant_key, declared=declared)
+
+
+def _stored_record(context: dict, text: str) -> dict | None:
+    """The record kept with the artifact, or None when it no longer covers the text: a write made without this
+    tool leaves the hash stale, and the text then counts as unrecorded rather than as anyone's."""
+    kept = context.get("authorship") or {}
+    if kept.get("text_hash") == _authorship.version_hash(text):
+        return kept.get("record")
+    return None
+
+
+@mcp.tool(description="Write a document's text and keep its authorship record: each span of the text keeps "
+                      "whether it was typed, pasted (and from where) or written by an operator. The origin is "
+                      "taken from the credential that makes the write. Fails on a stale If-Match.")
+async def write_document(
+    artifact_id: str,
+    content: str,
+    pastes: str = "[]",
+    if_match: str = "",
+    operator: str = "",
+    model: str = "",
+    prompt: str = "",
+) -> str:
+    """
+    Args:
+        artifact_id: The document to write.
+        content: Its full new text.
+        pastes: JSON list of [start, end, source] ranges in `content` the editor saw pasted, where source is
+            {"artifact": id}, {"url": u} or {"app": name}.
+        if_match: The ETag the caller's copy was read at; empty takes the current one.
+        operator, model, prompt: Set by an operator writing the text; a caller can only declare a write as an
+            operator's, never as typed.
+
+    Returns JSON: {"status": "ok", "etag": str, "context": {...}, "summary": {...}}, where context is the stored
+    context with its new record, or {"status": "conflict", "etag": current}.
+    """
+    try:
+        ranges = [(int(a), int(b), dict(src)) for a, b, src in json.loads(pastes or "[]")]
+    except (ValueError, TypeError) as exc:
+        return json.dumps({"status": "error", "reason": f"invalid pastes: {exc}"})
+    try:
+        artifact, old, etag = await _read_document(artifact_id)
+    except httpx.HTTPError as exc:
+        return json.dumps({"status": "error", "reason": f"failed to read the document: {exc}"})
+    if if_match and etag and if_match != etag:
+        return json.dumps({"status": "conflict", "etag": etag})
+    context = _parse_artifact_context(artifact)
+    try:
+        record = _authorship.apply_write(_stored_record(context, old), old, content,
+                                         _write_origin(operator, model, prompt), ranges)
+    except ValueError as exc:
+        return json.dumps({"status": "error", "reason": str(exc)})
+    context = {**context, "authorship": {"record": record, "text_hash": _authorship.version_hash(content)}}
+    headers = {**_require_user_headers(), **({"If-Match": etag} if etag else {})}
+    async with httpx.AsyncClient() as client:
+        resp = await client.patch(artifact_url(MANTLE_URI, artifact_id), headers=headers,
+                                  json={"context": json.dumps(context), "content": content}, timeout=30)
+    if resp.status_code == 412:
+        return json.dumps({"status": "conflict", "etag": resp.headers.get("ETag")})
+    if resp.status_code >= 400:
+        return json.dumps({"status": "error", "reason": f"failed to write the document: {resp.status_code}"})
+    return json.dumps({"status": "ok", "artifact_id": artifact_id, "etag": resp.headers.get("ETag"),
+                       "context": context, "summary": _authorship.summary(record, content)})
+
+
+@mcp.tool(description="Check the claim 'original human content, no AI' against a document's authorship record. "
+                      "Passes only if every span was typed by its author or pasted from an artifact the author "
+                      "created. The result is bound to the text by its hash and states what the check cannot prove. "
+                      "Given a workspace, the result is also kept there as an authorship-claim artifact.")
+async def check_authorship_claim(artifact_id: str, workspace_id: str = "") -> str:
+    try:
+        artifact, text, result = await _claim_result(artifact_id)
+    except httpx.HTTPError as exc:
+        return json.dumps({"status": "error", "reason": f"failed to read the document: {exc}"})
+    answer = {"status": "ok", "artifact_id": artifact_id, **result}
+    if workspace_id:
+        title = _parse_artifact_context(artifact).get("title") or artifact_id
+        context = {"title": f"Authorship check: {title}", "content_type": AUTHORSHIP_CLAIM_CT,
+                   "subject_artifact_id": artifact_id, "version_hash": result["version_hash"],
+                   "claim": result["claim"], "passed": result["passed"]}
+        try:
+            kept = await _create_workspace_artifact(workspace_id, context, json.dumps(result))
+        except httpx.HTTPError as exc:
+            return json.dumps({**answer, "status": "error", "reason": f"failed to keep the result: {exc}"})
+        answer["result_artifact_id"] = kept.get("id")
+    return json.dumps(answer)
+
+
+@mcp.tool(description="Export a document's text with its authorship summary and claim check, so the claim "
+                      "travels with the text. The check is bound to the exported text by its hash.")
+async def export_document(artifact_id: str) -> str:
+    try:
+        artifact, text, result = await _claim_result(artifact_id)
+    except httpx.HTTPError as exc:
+        return json.dumps({"status": "error", "reason": f"failed to read the document: {exc}"})
+    context = _parse_artifact_context(artifact)
+    return json.dumps({"status": "ok", "filename": f"{artifact_id}.authorship.json", "export": {
+        "format": AUTHORSHIP_EXPORT_FORMAT, "artifact_id": artifact_id, "title": context.get("title") or "",
+        "content_type": artifact.get("content_type") or context.get("content_type") or "text/markdown",
+        "text": text, "authorship": result}})
+
+
+async def _claim_result(artifact_id: str) -> tuple[dict, str, dict]:
+    """The document, its text, and the claim check over its stored record."""
+    artifact, text, _ = await _read_document(artifact_id)
+    record = _stored_record(_parse_artifact_context(artifact), text)
+    author = artifact.get("created_by") or _auth.get_delegation_user_id()
+    pasted = {o["source"]["artifact"] for o in (record or {}).get("origins", [])
+              if o.get("kind") == "pasted" and o.get("source", {}).get("artifact")}
+    mine: set[str] = set()
+    for source_id in pasted:
+        try:
+            src = await _get_workspace_artifact("", source_id)
+        except httpx.HTTPError:
+            continue
+        if author and src.get("created_by") == author:
+            mine.add(source_id)
+    return artifact, text, _authorship.claim_check(record, text, owned=lambda art: art in mine)
 
 
 # ---------------------------------------------------------------------------

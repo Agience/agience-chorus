@@ -9,7 +9,7 @@ import {
 import { toast } from 'sonner';
 import { actionsOf, describeGrantee, describeItem, describeParent, previewAtOrigin, resendInviteAtOrigin, type OriginPreview } from '@/api/authority';
 import { getArtifact } from '@/api/artifacts';
-import { createGrant, listRoles, roleNamed, shownRole, type Role } from '@/api/collections';
+import { createGrant, listRoles, roleHint, roleNamed, shownRole, type Role } from '@/api/collections';
 import { safeParseArtifactContext } from '@/utils/artifactContext';
 import { deleteGrant, listGrants, markMembers, type Member } from '@/api/collections';
 import type { GrantResponse } from '@/api/types/grant';
@@ -322,6 +322,11 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
                 ))}
               </select>
             </div>
+            {role && (
+              <p className="text-xs text-gray-500" data-testid="share-role-hint">
+                {shownRole(role)}: {roleHint(roles.find((r) => r.name === role)?.actions ?? [])}
+              </p>
+            )}
             {inviteError && (
               <p role="alert" data-testid="share-invite-error"
                  className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -447,7 +452,7 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
 
           <div className="space-y-2">
             <label className="text-sm font-medium text-gray-700">Copy link</label>
-            <p className="text-xs text-gray-500">Anyone with the link can navigate here, but only invited users can access content.</p>
+            <p className="text-xs text-gray-500">Anyone with the link can open this page. Only people you invite can see what is in it.</p>
             <div className="flex gap-2">
               <input
                 type="text"

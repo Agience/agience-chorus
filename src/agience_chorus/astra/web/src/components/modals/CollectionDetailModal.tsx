@@ -17,10 +17,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { CollectionResponse, Grant } from '../../api/types';
-import { useAuth } from '../../hooks/useAuth';
+import { CollectionResponse, Grant } from '@/api/types';
+import { useAuth } from '@/hooks/useAuth';
 import { allows } from '@/utils/artifact-permissions';
-import { useWorkspaces } from '../../hooks/useWorkspaces';
+import { useWorkspaces } from '@/hooks/useWorkspaces';
 import {
   listCollections,
   createCollection,
@@ -33,8 +33,8 @@ import {
   listRoles,
   roleNamed,
   type Role,
-} from '../../api/collections';
-import { actionsOf, describeGrantee, describeItem, describeParent, previewAtOrigin, type OriginPreview } from '../../api/authority';
+} from '@/api/collections';
+import { actionsOf, describeGrantee, describeItem, describeParent, previewAtOrigin, type OriginPreview } from '@/api/authority';
 import { withoutKey } from '@/display-state/lists';
 
 interface NewCollectionInput {
@@ -521,7 +521,7 @@ export default function CollectionDetailModal({ open, onClose }: Props) {
                       toast.error((err as Error)?.message || 'Failed to save grant');
                     }
                   }}
-                  disabled={!canShare}
+                  disabled={!canShare || (!editingGrant && confirmingInvite && !invitePreview)}
                 >
                   {editingGrant ? 'Save' : confirmingInvite ? 'Confirm and send' : 'Send invite'}
                 </Button>

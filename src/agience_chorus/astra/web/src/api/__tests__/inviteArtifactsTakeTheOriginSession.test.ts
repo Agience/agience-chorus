@@ -9,15 +9,17 @@ const postMock = vi.fn()
 const sessionMock = vi.fn()
 vi.mock('../api', () => ({ post: (...a: unknown[]) => postMock(...a) }))
 vi.mock('../authority', () => ({ session: (...a: unknown[]) => sessionMock(...a) }))
-vi.mock('../workspaces', () => ({
-  listWorkspaces: async () => [{ id: 'ws1' }, { id: 'inbox1', inbox: true }],
-}))
+const marksMock = vi.fn()
+vi.mock('../workspaces', () => ({ workspaceMarks: (...a: unknown[]) => marksMock(...a) }))
+const MARKS = { ws1: { label_at: 'day' }, inbox1: { inbox: true } }
 
 import { actOnInvite, INVITE_CONTENT_TYPE, offeredInvites, recordInvite } from '../inviteArtifacts'
 
 beforeEach(() => {
   postMock.mockReset()
   sessionMock.mockReset()
+  marksMock.mockReset()
+  marksMock.mockResolvedValue(MARKS)
 })
 
 describe('invite artifacts', () => {
@@ -38,6 +40,23 @@ describe('invite artifacts', () => {
     sessionMock.mockRejectedValue(Object.assign(new Error('no'), { status: 403 }))
     await expect(recordInvite('inv-1', [0, 0])).rejects.toThrow('no')
     expect(sessionMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('files nothing while the marks have not named the Inbox, and refuses when none is named', async () => {
+    vi.resetModules()
+    let answer: (v: unknown) => void = () => {}
+    marksMock.mockReturnValueOnce(new Promise((r) => { answer = r }))
+    const fresh = await import('../inviteArtifacts')
+    postMock.mockResolvedValue({ id: 'a1' })
+    sessionMock.mockResolvedValue({ recorded: true })
+    const made = fresh.recordInvite('inv-1', [])
+    await new Promise((r) => setTimeout(r, 20))
+    expect(postMock).not.toHaveBeenCalled()
+    answer({ ws1: { label_at: 'day' } })
+    await expect(made).rejects.toThrow('no Inbox listed')
+    expect(postMock).not.toHaveBeenCalled()
+    await expect(fresh.recordInvite('inv-1', [])).resolves.toBe('a1')
+    expect(postMock).toHaveBeenCalledWith('/create', expect.objectContaining({ container_id: 'inbox1' }))
   })
 
   it('lists the invites through the Inbox operation', async () => {

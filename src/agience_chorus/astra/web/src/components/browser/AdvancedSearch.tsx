@@ -17,6 +17,7 @@ import type {
   TitleSuggestion,
 } from '../../api/types/search';
 import { CONTENT_TYPES } from '@/registry/content-types';
+import { keyedNotIn, sortedBy } from '@/display-state/lists';
 import { errorDetail } from '@/utils/errorDetail';
 import { useShortcuts } from '@/context/shortcuts/useShortcuts';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
@@ -450,7 +451,8 @@ export default function AdvancedSearch({
                     className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-purple-500"
                   >
                     <option value="">All types</option>
-                    {CONTENT_TYPES.map((t) => (
+                    {/* By name; the any-type wildcard is "All types" above. */}
+                    {sortedBy(keyedNotIn(CONTENT_TYPES, (t) => t.content_type, ['*/*']), (t) => t.label).map((t) => (
                       <option key={t.id} value={t.content_type}>{t.label}</option>
                     ))}
                   </select>

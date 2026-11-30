@@ -7,7 +7,7 @@
   "description": "Agience Resources (container)",
   "ui": {
     "id": "resources",
-    "label": "Resources",
+    "label": "Resource collection",
     "icon": "database",
     "color": "#0f766e",
     "badge_class": "bg-teal-100 text-teal-800",

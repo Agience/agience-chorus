@@ -1,6 +1,7 @@
-import { useState, useMemo, useCallback, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import MDEditor from '@uiw/react-md-editor';
-import { Tag, Calendar, Folder, Trash2, Archive, RefreshCw, FolderInput, Save, X, Pencil, Wand2 } from 'lucide-react';
+import { Tag, Calendar, Folder, Trash2, Archive, RefreshCw, FolderInput, Save, X, Pencil, Wand2, FileDown } from 'lucide-react';
+import { toast } from 'sonner';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { useCollections } from '../../hooks/useCollections';
 import { addArtifactToCollection, removeArtifactFromCollection } from '../../api/collections';
@@ -20,6 +21,8 @@ import { getTransformFromArtifact } from '@/context/palette/orderSpec';
 import TransformCardSummary from '@/components/palette/OrderCardSummary';
 import { formatDay } from '@/utils/dates';
 import { keySet, without } from '@/display-state/lists';
+import { pastesArg, trackEdit, type Range } from '@/utils/pasteRanges';
+import { exportDocument } from '@/api/authorship';
 // Type color accents apply to grid artifacts; the preview header stays neutral.
 
 interface CardEditorProps {
@@ -41,6 +44,7 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
     removeArtifact,
     deleteArtifact,
     updateArtifact,
+    writeDocument,
     extractInformationFromSelection,
   } = useWorkspace();
   const { collections = [] } = useCollections();
@@ -84,6 +88,8 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
   const [editTags, setEditTags] = useState<string[]>(ctx.tags || []);
   const [editDescription, setEditDescription] = useState(ctx.description || '');
   const [newTag, setNewTag] = useState('');
+  // Ranges of editContent pasted since it was loaded (FR-044); a save sends them with the text.
+  const pastesRef = useRef<Range[]>([]);
 
   // Keep editContent in sync when resolvedContent arrives asynchronously (S3 fetch).
   useEffect(() => {
@@ -97,8 +103,15 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
   // Handlers - defined before early return to satisfy React Hooks rules
   const handleSave = useCallback(async () => {
     if (!artifact) return;
+    // Text goes through Astra so its authorship record stays with it; the context then carries that record.
+    let base = ctx;
+    if (editContent !== artifact.content) {
+      const stored = await writeDocument(String(artifact.id), editContent, pastesArg(pastesRef.current));
+      if (stored === null) return;
+      base = safeParseArtifactContext(stored);
+    }
     const updatedContext: ArtifactContext = {
-      ...ctx,
+      ...base,
       title: editTitle || ctx.title,
       description: editDescription || ctx.description,
       tags: editTags,
@@ -107,18 +120,18 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
     // A refused save keeps the editor open with the edit in it; the toast says why.
     if (!(await updateArtifact({
       id: String(artifact.id),
-      content: editContent,
       context: stringifyArtifactContext(updatedContext),
     }))) return;
 
     setHasUnsavedChanges(false);
     setIsEditing(false);
-  }, [artifact, editContent, editTitle, editDescription, editTags, ctx, updateArtifact]);
+  }, [artifact, editContent, editTitle, editDescription, editTags, ctx, updateArtifact, writeDocument]);
 
   const handleCancel = useCallback(() => {
     if (!artifact) return;
     // Reset to original values
     setEditContent(resolvedContent);
+    pastesRef.current = [];
     setEditTitle(ctx.title || ctx.filename || '');
     setEditTags(ctx.tags || []);
     setEditDescription(ctx.description || '');
@@ -133,10 +146,7 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
       delay: 2000,
       onSave: async (newContent) => {
         if (!artifact) return;
-        return updateArtifact({
-          id: String(artifact.id),
-          content: newContent,
-        });
+        return (await writeDocument(String(artifact.id), newContent, pastesArg(pastesRef.current))) !== null;
       },
       enabled: isEditingContent && editContent !== artifact?.content,
     }
@@ -210,6 +220,13 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
     if (!sourceId) return;
     await extractInformationFromSelection({ sourceArtifactId: sourceId });
   }, [artifact, isCollectionArtifact, extractInformationFromSelection]);
+
+  // The export carries the authorship summary and claim check with the text (FR-044).
+  const handleExport = useCallback(async () => {
+    if (!artifact) return;
+    const reason = await exportDocument(String(artifact.id ?? '')).catch((e: unknown) => String(e));
+    if (reason) toast.error('Could not export the document', { description: reason });
+  }, [artifact]);
 
   // Check if content is markdown-editable
   const isMarkdownContent = useMemo(() => {
@@ -388,7 +405,8 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
                 content={editContent}
                 mime={ctx.content_type}
                 filename={ctx.filename}
-                onChange={(newContent) => {
+                onChange={(newContent, pasted) => {
+                  pastesRef.current = trackEdit(pastesRef.current, editContent, newContent, pasted);
                   setEditContent(newContent);
                 }}
                 onEscape={() => {
@@ -601,6 +619,17 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
               >
                 <Wand2 className="w-4 h-4" />
                 Extract
+              </button>
+            )}
+
+            {isMarkdownContent && (
+              <button
+                onClick={handleExport}
+                title="Export with its authorship summary and claim check"
+                className="flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded transition-all bg-gradient-to-br from-purple-400/20 via-pink-400/20 to-blue-400/20 hover:from-purple-500/30 hover:via-pink-500/30 hover:to-blue-500/30 border border-purple-200/40 text-purple-700"
+              >
+                <FileDown className="w-4 h-4" />
+                Export
               </button>
             )}
 

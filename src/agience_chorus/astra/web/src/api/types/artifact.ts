@@ -10,6 +10,9 @@ export interface ArtifactCreate {
   context?: string;
   content: string;
   order_key?: string;
+  /** The titles shown beside the new artifact, which Crystal numbers an untitled one against: it
+   * cannot open them itself. Crystal keeps them to the naming and passes them no further. */
+  beside?: string[];
 }
 
 export interface ArtifactUpdate {

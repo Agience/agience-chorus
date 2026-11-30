@@ -19,21 +19,20 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
   {
     id: 'artifact',
     term: 'Artifact',
-    aka: ['Card'],
     short: 'The basic object in Agience.',
-    body: 'An Artifact is content plus its context: what it is, where it came from and who made it. It can hold text or media of any type, and it carries its own version history and provenance. On screen it shows as a tile in a grid or a row in a list.',
+    body: 'An artifact is content plus its context: what it is, where it came from and who made it. It can hold text or media of any type, and it carries its own version history and provenance. On screen it shows as a tile in a grid or a row in a list.',
   },
   {
     id: 'workspace',
     term: 'Workspace',
-    short: 'The contents of a screen.',
-    body: 'A Workspace is an artifact that holds the artifacts you are working with: an editable frame rather than a folder. Your Inbox is a Workspace.',
+    short: 'Where you work on a set of artifacts.',
+    body: 'A workspace is an artifact that holds the artifacts you are working with: an editable frame rather than a folder. Your Inbox is a workspace.',
   },
   {
     id: 'collection',
     term: 'Collection',
     short: 'A subject that artifacts belong to.',
-    body: 'A Collection groups artifacts by subject. Membership is many-to-many: adding an artifact to a collection links the same artifact rather than copying it, so one artifact can be in several collections and workspaces at once. Sharing a collection shares what is in it.',
+    body: 'A collection groups artifacts by subject. Membership is many-to-many: adding an artifact to a collection links the same artifact rather than copying it, so one artifact can be in several collections and workspaces at once. Sharing a collection shares what is in it.',
   },
   {
     id: 'version',
@@ -57,7 +56,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     id: 'source',
     term: 'Source',
     short: 'Where an artifact came from.',
-    body: 'A Source is the transcript, file or artifact another artifact was derived from.',
+    body: 'A source is the transcript, file or artifact another artifact was derived from.',
   },
   {
     id: 'evidence',

@@ -27,6 +27,9 @@ export interface WorkspaceContextType {
   createArtifact: (artifact: ArtifactCreate, insertIndex?: number) => Promise<Artifact | null>;
   /** Resolves true once the store has the change; false when it was refused, after a toast says so. */
   updateArtifact: (artifact: Partial<Artifact>) => Promise<boolean>;
+  /** Save a document's text through Astra, which keeps its authorship record; `pastes` is the JSON list of
+   * pasted ranges. Resolves to the stored context, or null when the save was refused, after a toast says why. */
+  writeDocument: (id: string, content: string, pastes: string) => Promise<string | null>;
   /** Unlink the artifact from the active workspace. */
   removeArtifact: (id: string) => Promise<void>;
   /** Move the artifact to Trash, restorable for 30 days; `announce: false` skips the Undo toast

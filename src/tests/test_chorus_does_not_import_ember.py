@@ -22,7 +22,9 @@ plays.
 from __future__ import annotations
 
 import ast
+import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -44,11 +46,45 @@ def _is_test(path: pathlib.Path) -> bool:
             or path.name == "conftest.py")
 
 
-def _imports(path: pathlib.Path) -> set[str]:
+#: Directories that hold no chorus source. Other suites in the same build write and remove files
+#: under them (astra/web's `node_modules`, a build's `dist`), so a scan never walks into them.
+_SKIP_DIRS = {"__pycache__", "node_modules", "dist", ".vite", ".pytest_cache", ".ruff_cache"}
+
+
+def _py_files(root: pathlib.Path) -> list[pathlib.Path]:
+    """Every `.py` under `root`, sorted, outside `_SKIP_DIRS`. `os.walk` skips a directory that
+    vanishes mid-walk instead of raising, so a concurrent suite cannot fail the scan."""
+    out: list[pathlib.Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS]
+        out += [pathlib.Path(dirpath, f) for f in filenames if f.endswith(".py")]
+    return sorted(out)
+
+
+def _read(path: pathlib.Path) -> ast.AST | None:
+    """The parsed file, or None for a file that is broken or gone: neither is an import."""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except SyntaxError:                                    # pragma: no cover — a broken file is
-        return set()                                       # someone else's failure, not this one's
+        return ast.parse(path.read_text(encoding="utf-8"))
+    except (SyntaxError, FileNotFoundError):               # pragma: no cover — a broken file is
+        return None                                        # someone else's failure, not this one's
+
+
+def _copy_sources(src: pathlib.Path, dst: pathlib.Path) -> None:
+    """Copy only the `.py` files the ratchet reads, so a file another suite adds or removes under
+    `src` meanwhile cannot fail the copy."""
+    for p in _py_files(src):
+        target = dst / p.relative_to(src)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            shutil.copyfile(p, target)
+        except FileNotFoundError:                          # pragma: no cover — removed meanwhile
+            continue
+
+
+def _imports(path: pathlib.Path) -> set[str]:
+    tree = _read(path)
+    if tree is None:
+        return set()
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -60,9 +96,8 @@ def _imports(path: pathlib.Path) -> set[str]:
 
 def _sites(path: pathlib.Path, targets: set[str]) -> list[tuple[int, str]]:
     """(line, statement) for every import of `targets`, so the failure names the file and the line."""
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except SyntaxError:                                    # pragma: no cover
+    tree = _read(path)
+    if tree is None:
         return []
     out: list[tuple[int, str]] = []
     for node in ast.walk(tree):
@@ -77,16 +112,20 @@ def _sites(path: pathlib.Path, targets: set[str]) -> list[tuple[int, str]]:
 
 
 def _non_test_sources(root: pathlib.Path) -> list[pathlib.Path]:
-    return [p for p in sorted(root.rglob("*.py")) if not _is_test(p)]
+    return [p for p in _py_files(root) if not _is_test(p)]
 
 
 # ── 1 · the ratchet ─────────────────────────────────────────────────────────────────────────────
 
 def test_no_non_test_chorus_source_imports_ember():
+    _ratchet(SRC)
+
+
+def _ratchet(root: pathlib.Path) -> None:
     offenders = []
-    for p in _non_test_sources(SRC):
+    for p in _non_test_sources(root):
         for line, stmt in _sites(p, {"ember"}):
-            offenders.append("%s:%d  %s" % (p.relative_to(SRC).as_posix(), line, stmt))
+            offenders.append("%s:%d  %s" % (p.relative_to(root).as_posix(), line, stmt))
     assert not offenders, (
         "chorus imports ember again:\n  %s\n\n"
         "ember and chorus are BOTH L3 and §2's layer model forbids the sideways edge. A measurement "
@@ -112,7 +151,7 @@ def test_ember_does_not_import_chorus_either():
     for root in (EMBER / "src", EMBER / "scripts"):
         if not root.is_dir():
             continue
-        for p in sorted(root.rglob("*.py")):
+        for p in _py_files(root):
             for line, stmt in _sites(p, CHORUS_PKGS):
                 offenders.append("%s:%d  %s" % (p.relative_to(EMBER).as_posix(), line, stmt))
     assert not offenders, (
@@ -146,48 +185,53 @@ def test_the_scan_can_actually_see_an_import():
     assert "ember" in found, "the AST walk misses `import ember.x.y as z`"
 
 
-def test_the_guard_NAMES_the_file_and_line_when_the_edge_returns():
-    """Run against a real file: a seeded `from ember.X import …` is written into an actual chorus
-    source, the ratchet is re-run, and the failure must name that file and its line, then the file is
-    restored. Without this, `test_no_non_test_chorus_source_imports_ember` could be passing because it
-    looks at the wrong tree.
+def test_the_guard_NAMES_the_file_and_line_when_the_edge_returns(tmp_path):
+    """Run against a copy of the real package: a seeded `from ember.X import …` is written into a
+    copy of an actual chorus source, the ratchet is re-run on the copy, and the failure must name that
+    file and its line. Without this, `test_no_non_test_chorus_source_imports_ember` could be passing
+    because it looks at the wrong tree.
 
-    The seed goes into `src/sage/match.py` as a function-local import, the shape a grep-based guard
-    would miss.
+    The seed goes into a copy, never the checkout: other suites scan the same checkout at the same
+    time, and a seed in the real `sage/match.py` reads to them as a real chorus → ember edge.
+
+    The copy takes only the `.py` files the ratchet reads, outside `node_modules` and build output,
+    so a suite writing under the checkout meanwhile cannot fail it.
+
+    The seed goes into `sage/match.py` as a function-local import, the shape a grep-based guard would
+    miss.
 
     Fails if the ratchet stays green with the seed in, or if the failure message omits the file or the
     line.
     """
-    victim = SRC / "sage" / "match.py"
+    root = tmp_path / "agience_chorus"
+    _copy_sources(SRC, root)
+    victim = root / "sage" / "match.py"
     original = victim.read_text(encoding="utf-8")
+    _ratchet(root)                                     # the copy is clean before the seed
     seeded = original + textwrap.dedent('''
 
-        def _d3_control_probe():                      # SEEDED BY A TEST — removed in the finally
+        def _d3_control_probe():                      # SEEDED BY A TEST in a copy of the tree
             from ember.ontology import activation
             return activation
         ''')
+    victim.write_text(seeded, encoding="utf-8")
+    sites = _sites(victim, {"ember"})
+    assert sites, "the seeded import was not detected at all — the ratchet is blind"
+    line, stmt = sites[0]
+    assert "activation" in stmt
+    # and the ratchet itself must go red, naming both
     try:
-        victim.write_text(seeded, encoding="utf-8")
-        sites = _sites(victim, {"ember"})
-        assert sites, "the seeded import was not detected at all — the ratchet is blind"
-        line, stmt = sites[0]
-        assert "activation" in stmt
-        # and the ratchet itself must go red, naming both
-        try:
-            test_no_non_test_chorus_source_imports_ember()
-        except AssertionError as e:
-            msg = str(e)
-        else:                                          # pragma: no cover — this is the failure mode
-            raise AssertionError(
-                "the ratchet stayed GREEN with `from ember.ontology import activation` seeded into "
-                "sage/match.py — it is not measuring what it claims to")
-        assert "sage/match.py" in msg, "the failure does not name the file: %s" % msg
-        assert ":%d" % line in msg, "the failure does not name the line %d: %s" % (line, msg)
-    finally:
-        victim.write_text(original, encoding="utf-8")
-
-    # and green again once reverted — so the control cannot leave the ratchet permanently red
-    test_no_non_test_chorus_source_imports_ember()
+        _ratchet(root)
+    except AssertionError as e:
+        msg = str(e)
+    else:                                              # pragma: no cover — this is the failure mode
+        raise AssertionError(
+            "the ratchet stayed GREEN with `from ember.ontology import activation` seeded into "
+            "sage/match.py — it is not measuring what it claims to")
+    assert "sage/match.py" in msg, "the failure does not name the file: %s" % msg
+    assert ":%d" % line in msg, "the failure does not name the line %d: %s" % (line, msg)
+    assert (SRC / "sage" / "match.py").read_text(encoding="utf-8") == original, \
+        "the seed reached the checkout"
 
 
 # ── 3 · the seam — an unfilled one raises, and never binds what is lying around ──────────────────
@@ -439,3 +483,24 @@ def test_the_seams_chorus_declares_are_named_exactly():
     probe = ast.parse("_seam('probe')\n")
     assert any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_seam"
                for n in ast.walk(probe)), "the declaration scan cannot detect a declaration"
+
+
+def test_the_scan_skips_what_other_suites_write(tmp_path):
+    """A `.py` under `node_modules` or a build output is not chorus source, and other suites write
+    and remove files there during a build. The scan and the copy skip them, so they can neither fail
+    the guard nor count as an edge.
+
+    Fails if the scan walks into `node_modules`, or if the copy carries anything but the sources.
+    """
+    (tmp_path / "sage").mkdir()
+    (tmp_path / "sage" / "match.py").write_text("import prism\n", encoding="utf-8")
+    (tmp_path / "astra" / "web" / "node_modules" / "pkg").mkdir(parents=True)
+    (tmp_path / "astra" / "web" / "node_modules" / "pkg" / "gyp.py").write_text(
+        "import ember\n", encoding="utf-8")
+    (tmp_path / "astra" / "web" / "index.html").write_text("<html></html>\n", encoding="utf-8")
+    assert [p.relative_to(tmp_path).as_posix() for p in _py_files(tmp_path)] == ["sage/match.py"]
+    _ratchet(tmp_path)
+    copy = tmp_path.parent / (tmp_path.name + "-copy")
+    _copy_sources(tmp_path, copy)
+    assert sorted(p.relative_to(copy).as_posix() for p in copy.rglob("*") if p.is_file()) == [
+        "sage/match.py"]

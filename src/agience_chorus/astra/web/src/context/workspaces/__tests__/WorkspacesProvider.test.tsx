@@ -5,8 +5,9 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { WorkspacesProvider } from '../WorkspacesProvider';
 import { useWorkspaces } from '../WorkspacesContext';
 
-const { listWorkspacesMock, createWorkspaceMock, toastErrorMock, prefs, access } = vi.hoisted(() => ({
+const { listWorkspacesMock, workspaceMarksMock, createWorkspaceMock, toastErrorMock, prefs, access } = vi.hoisted(() => ({
   listWorkspacesMock: vi.fn(),
+  workspaceMarksMock: vi.fn(),
   createWorkspaceMock: vi.fn(),
   toastErrorMock: vi.fn(),
   prefs: { current: {} as Record<string, unknown>, update: (() => {}) as (p: Record<string, unknown>) => void },
@@ -15,6 +16,11 @@ const { listWorkspacesMock, createWorkspaceMock, toastErrorMock, prefs, access }
 
 vi.mock('../../../api/workspaces', () => ({
   listWorkspaces: (...args: unknown[]) => listWorkspacesMock(...args),
+  workspaceMarks: (...args: unknown[]) => workspaceMarksMock(...args),
+  // As the module does it: fields added by id, no row dropped or moved.
+  withWorkspaceMarks: (list: { id: string }[], marks: Record<string, object>) =>
+    list.map((row) => (marks[row.id] ? { ...row, ...marks[row.id] } : row)),
+  MARKS_WAIT_MS: 1500,
   createWorkspace: (...args: unknown[]) => createWorkspaceMock(...args),
   updateWorkspace: vi.fn(),
   subscribeAccessChanges: (h: (id: string) => void) => {
@@ -40,6 +46,11 @@ vi.mock('sonner', () => ({
   toast: { error: (...args: unknown[]) => toastErrorMock(...args), success: vi.fn() },
 }));
 
+beforeEach(() => {
+  workspaceMarksMock.mockReset();
+  workspaceMarksMock.mockResolvedValue({});
+});
+
 const serverRefusal = (detail: string) => Object.assign(new Error('Request failed with status code 403'), {
   response: { status: 403, data: { detail } },
 });
@@ -49,6 +60,11 @@ const rejected = vi.fn();
 function CreateButton() {
   const { createWorkspace } = useWorkspaces();
   return <button onClick={() => { createWorkspace('W', '').catch(rejected); }}>create</button>;
+}
+
+/** The workspaces the provider lists, by id. */
+function Listed() {
+  return <span data-testid="listed">{useWorkspaces().workspaces.map((w) => w.id).join(' ')}</span>;
 }
 
 function renderProvider() {
@@ -309,8 +325,10 @@ describe('WorkspacesProvider follows changes saved elsewhere', () => {
     ['a listed workspace renamed', { id: 'ws-1', context: '{"title":"Renamed"}' }],
   ])('reads the list again for %s', async (_name, change) => {
     const { announceArtifactChange } = await import('../../../constants/strings');
-    renderProvider();
-    await waitFor(() => expect(listWorkspacesMock).toHaveBeenCalledTimes(1));
+    render(<MemoryRouter><WorkspacesProvider><Listed /></WorkspacesProvider></MemoryRouter>);
+    // The provider knows ws-1 as listed only once the first read has been applied, not when it is
+    // asked for; a rename announced before then is not of a listed workspace.
+    await waitFor(() => expect(screen.getByTestId('listed')).toHaveTextContent('ws-1'));
     announceArtifactChange(change);
     await waitFor(() => expect(listWorkspacesMock).toHaveBeenCalledTimes(2));
   });
@@ -442,5 +460,86 @@ describe('a link to one artifact', () => {
     render(<MemoryRouter initialEntries={['/y-2']}><Routes><Route path="/:artifactId?" element={<WorkspacesProvider><div /></WorkspacesProvider>} /></Routes></MemoryRouter>);
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith(
       "You can't open this workspace", expect.anything()));
+  });
+});
+
+// Option A for BUG-119: the list is Mantle's; Crystal's marks, which name the Inbox, are laid over
+// it when they come back. Until then nothing acts on a missing Inbox, and the selection waits for
+// them at most MARKS_WAIT_MS (1500 ms).
+describe('WorkspacesProvider and the marks', () => {
+  beforeEach(() => {
+    listWorkspacesMock.mockReset();
+    access.handlers.clear();
+    prefs.current = {};
+    prefs.update = () => {};
+    localStorage.clear();
+  });
+
+  const list = [
+    { id: 'ws-a', name: 'Plans', created_by: 'user-1' },
+    { id: 'ws-inbox', name: 'Inbox', created_by: 'user-1' },
+    { id: 'ws-shared', name: "A's notes", created_by: 'user-2' },
+  ];
+
+  function Probe() {
+    const { workspaces, activeWorkspaceId, inboxPending } = useWorkspaces();
+    return (
+      <>
+        <div data-testid="names">{workspaces.map((w) => w.name).join('|')}</div>
+        <div data-testid="active">{activeWorkspaceId ?? ''}</div>
+        <div data-testid="pending">{String(inboxPending)}</div>
+      </>
+    );
+  }
+  const renderProbe = () => render(<MemoryRouter><WorkspacesProvider><Probe /></WorkspacesProvider></MemoryRouter>);
+
+  it('lists the names while the marks stall, and with no last tab selects the first at the cap', async () => {
+    listWorkspacesMock.mockResolvedValue(list);
+    workspaceMarksMock.mockReturnValue(new Promise(() => {}));
+    const started = Date.now();
+    renderProbe();
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent("Plans|Inbox|A's notes"));
+    expect(screen.getByTestId('pending')).toHaveTextContent('true');
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(screen.getByTestId('active')).toHaveTextContent('');
+    await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('ws-a'), { timeout: 1000 });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(screen.getByTestId('pending')).toHaveTextContent('true');
+  }, 6000);
+
+  it('lists the names when the marks are refused, and never names an Inbox', async () => {
+    listWorkspacesMock.mockResolvedValue(list);
+    workspaceMarksMock.mockRejectedValue(new Error('403'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    renderProbe();
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent("Plans|Inbox|A's notes"));
+    await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('ws-a'));
+    expect(screen.getByTestId('pending')).toHaveTextContent('true');
+    warn.mockRestore();
+  });
+
+  it('selects the Inbox the marks name when they come back within the wait', async () => {
+    listWorkspacesMock.mockResolvedValue(list);
+    workspaceMarksMock.mockReturnValue(new Promise((r) => setTimeout(() => r({ 'ws-inbox': { inbox: true } }), 300)));
+    renderProbe();
+    await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('ws-inbox'));
+    expect(screen.getByTestId('pending')).toHaveTextContent('false');
+    expect(screen.getByTestId('names')).toHaveTextContent("Plans|Inbox|A's notes");
+  });
+
+  it('asks for the marks once at a time however often the list is read again', async () => {
+    listWorkspacesMock.mockResolvedValue(list);
+    let answer: (v: unknown) => void = () => {};
+    workspaceMarksMock.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    renderProbe();
+    await waitFor(() => expect(access.handlers.size).toBe(1));
+    await waitFor(() => expect(workspaceMarksMock).toHaveBeenCalledTimes(1));
+    for (let i = 0; i < 3; i++) access.handlers.forEach((h) => h('ws-shared'));
+    await waitFor(() => expect(listWorkspacesMock).toHaveBeenCalledTimes(4));
+    expect(workspaceMarksMock).toHaveBeenCalledTimes(1);
+    await act(async () => { answer({ 'ws-inbox': { inbox: true } }); });
+    await waitFor(() => expect(workspaceMarksMock).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(workspaceMarksMock).toHaveBeenCalledTimes(2);
   });
 });

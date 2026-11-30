@@ -91,7 +91,7 @@ loads it, it sets `window.__AGIENCE_CONFIG__`, and `getRuntimeConfig()` prefers 
 reaches. Change the wrong one and nothing happens.
 
 Its local-dev branch addresses the app's own origin (`originUri: '/'`, `mantleUri: '/api'`) and the
-dev server proxies onward, mirroring `_fleet/conf.d/my.agience.ai.caddy`. Absolute loopback URLs
+dev server proxies onward, mirroring the production reverse proxy. Absolute loopback URLs
 there do not work: neither origin nor mantle sends CORS headers, and neither needs to, because no
 deployment makes a cross-origin request. Crystal is deliberately not proxied, matching the deployed
 block, which has no route for it either.

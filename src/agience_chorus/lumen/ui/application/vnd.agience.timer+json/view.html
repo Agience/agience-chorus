@@ -167,6 +167,20 @@
         el.textContent = p ? p.title : 'nothing chosen';
       });
     }
+    // A pick the timer holds no title for is named as the person sees it, read in their own session
+    // (`describe_items`), so a timer shows its target by title however it was made (BUG-009).
+    async function nameUntitled() {
+      const untitled = Object.values(picks).filter(p => p.title === p.id);
+      if (!untitled.length) return;
+      try {
+        const res = await sendRpc('tools/call', { name: 'describe_items',
+          arguments: { ids: [...new Set(untitled.map(p => p.id))] } });
+        const text = (res && res.content && res.content[0] && res.content[0].text) || '{}';
+        const items = JSON.parse(text).items || {};
+        for (const p of untitled) { const d = items[p.id]; if (d && d.title) p.title = d.title; }
+        showPicks();
+      } catch { /* a pick the person cannot read stays as its id */ }
+    }
     function onPicked(r) {
       if (!r.artifact_id || !PICKS[r.role]) return;
       picks[r.role] = { id: r.artifact_id, title: r.title || r.artifact_id };
@@ -194,6 +208,7 @@
       showScheduleInput();
       picks = pickedFrom(t);
       showPicks();
+      nameUntitled();
       document.getElementById('operation').value = (t.target && t.target.operation) || 'invoke';
       document.getElementById('lastRun').textContent = localText(st.last_run);
       document.getElementById('lastStatus').textContent = !st.last_status ? '—'

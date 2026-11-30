@@ -8,12 +8,15 @@ import {
   Bold, Italic, Strikethrough, Code, Code2,
   Heading1, Heading2, Heading3,
   List, ListOrdered, Quote, Minus,
-  Undo2, Redo2,
+  Undo2, Redo2, FileDown,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useDebouncedSave } from '@/hooks/useDebouncedSave';
 import { useArtifactContent } from '@/hooks/useArtifactContent';
 import { ContentRenderer } from '@/components/preview/ContentRenderer';
+import { pastesArg, trackEdit, type Range } from '@/utils/pasteRanges';
+import { exportDocument } from '@/api/authorship';
 import type { Artifact } from '@/context/workspace/workspace.types';
 import type { ViewMode, ViewState } from '@/registry/content-types';
 
@@ -63,7 +66,7 @@ interface Props {
 }
 
 export default function MarkdownCardViewer({ artifact, state = 'view' }: Props) {
-  const { updateArtifact, isEditable } = useWorkspace();
+  const { writeDocument, isEditable } = useWorkspace();
   const { content: resolvedContent, loading: contentLoading } = useArtifactContent(artifact);
 
   const isReadOnly = !isEditable(artifact);
@@ -76,6 +79,15 @@ export default function MarkdownCardViewer({ artifact, state = 'view' }: Props) 
   // Prevent editor reset while user is actively typing
   const lastSyncedRef = useRef<string>(resolvedContent);
   const editorInitialized = useRef(false);
+
+  // Authorship (FR-044): the ranges of the editor's Markdown pasted since it was loaded, sent with each save.
+  const pastesRef = useRef<Range[]>([]);
+  const pastingRef = useRef(false);
+  const shownRef = useRef<string>(resolvedContent);
+  const load = (text: string) => {
+    shownRef.current = text;
+    pastesRef.current = [];
+  };
 
   // ── TipTap editor ───────────────────────────────────────────────────────
 
@@ -94,12 +106,17 @@ export default function MarkdownCardViewer({ artifact, state = 'view' }: Props) 
     editable: isEditing,
     onCreate: ({ editor }) => {
       editor.commands.setContent(resolvedContent);
+      load(resolvedContent);
       lastSyncedRef.current = resolvedContent;
       editorInitialized.current = true;
     },
     onUpdate: ({ editor }) => {
       if (!editorInitialized.current) return;
       const md: string = (editor.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
+      const pasted = pastingRef.current;
+      pastingRef.current = false;
+      pastesRef.current = trackEdit(pastesRef.current, shownRef.current, md, pasted);
+      shownRef.current = md;
       setLocalContent(md);
     },
   });
@@ -112,12 +129,14 @@ export default function MarkdownCardViewer({ artifact, state = 'view' }: Props) 
       if (editor.isFocused) return;
       if (resolvedContent !== lastSyncedRef.current) {
         editor.commands.setContent(resolvedContent);
+        load(resolvedContent);
         setLocalContent(resolvedContent);
         lastSyncedRef.current = resolvedContent;
       }
     } else {
       // First initialisation after async fetch.
       editor.commands.setContent(resolvedContent);
+      load(resolvedContent);
       setLocalContent(resolvedContent);
       lastSyncedRef.current = resolvedContent;
       editorInitialized.current = true;
@@ -135,11 +154,18 @@ export default function MarkdownCardViewer({ artifact, state = 'view' }: Props) 
   const saveContent = useCallback(
     async (val: string) => {
       if (!artifact || isReadOnly) return;
-      if (!(await updateArtifact({ id: String(artifact.id), content: val }))) return false;
+      // Text goes through Astra so its authorship record stays with it.
+      if ((await writeDocument(String(artifact.id), val, pastesArg(pastesRef.current))) === null) return false;
       lastSyncedRef.current = val;
     },
-    [artifact, isReadOnly, updateArtifact],
+    [artifact, isReadOnly, writeDocument],
   );
+
+  // The export carries the authorship summary and claim check with the text (FR-044).
+  const handleExport = useCallback(async () => {
+    const reason = await exportDocument(String(artifact.id ?? '')).catch((e: unknown) => String(e));
+    if (reason) toast.error('Could not export the document', { description: reason });
+  }, [artifact]);
 
   const { isSaving: isContentSaving, lastSaved: contentSaved, saveFailed: contentFailed } = useDebouncedSave(
     localContent,
@@ -264,6 +290,13 @@ export default function MarkdownCardViewer({ artifact, state = 'view' }: Props) 
             title="Redo (Ctrl+Y)"
           ><Redo2 className="w-4 h-4" /></ToolbarBtn>
 
+          <Sep />
+
+          <ToolbarBtn
+            onClick={() => { void handleExport(); }}
+            title="Export with its authorship summary and claim check"
+          ><FileDown className="w-4 h-4" /></ToolbarBtn>
+
           {/* Save status */}
           <div className="ml-auto flex items-center pl-2">
             {isContentSaving && (
@@ -284,6 +317,7 @@ export default function MarkdownCardViewer({ artifact, state = 'view' }: Props) 
         <div
           className="flex-1 overflow-y-auto px-5 pb-6 cursor-text"
           onClick={() => editor?.commands.focus()}
+          onPasteCapture={() => { pastingRef.current = true; }}
         >
           <EditorContent
             editor={editor}

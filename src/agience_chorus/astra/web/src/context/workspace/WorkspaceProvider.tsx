@@ -16,10 +16,12 @@ import { WorkspaceContext } from './WorkspaceContext';
 import { ConfirmContext } from '@/context/dialog/ConfirmContext';
 import { showIssued, takeIssued } from './issuedToken';
 import { Artifact } from './workspace.types';
+import { allows } from '@/utils/artifact-permissions';
 import { useWorkspaces } from '../workspaces/WorkspacesContext';
 import { toast } from 'sonner';
 import { safeParseArtifactContext, stringifyArtifactContext } from '@/utils/artifactContext';
 import { extractInformation } from '../../api/agent';
+import { proxyToolCall } from '../../api/mcp';
 import { errorDetail, refusedWriteDetail } from '../../utils/errorDetail';
 import { announceRemoval } from '../../utils/removal';
 import { addArtifactToCollection } from '../../api/collections';
@@ -207,8 +209,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Editable means Mantle allows the caller to update it: a Viewer reads a shared artifact and never edits it.
   const isEditable = useCallback((artifact: Artifact | null | undefined) => {
-    if (!artifact || artifact.state === 'archived') return false;
+    if (!artifact || artifact.state === 'archived' || !allows(artifact, 'update')) return false;
     const id = String(artifact.id);
     return artifacts.some(c => String(c.id) === id) || openedArtifacts.some(c => String(c.id) === id);
   }, [artifacts, openedArtifacts]);
@@ -380,6 +383,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return true;
     },
     [artifacts, displayedArtifacts, dropLocally, announceTrashed]
+  );
+
+  const writeDocument = useCallback(
+    async (id: string, content: string, pastes: string): Promise<string | null> => {
+      // Astra's write_document keeps the authorship record (FR-044) beside the text it writes.
+      let answer: { status?: string; reason?: string; context?: unknown } = {};
+      try {
+        const result = await proxyToolCall('write_document', { artifact_id: id, content, pastes }, 'astra');
+        answer = JSON.parse(result.content?.[0]?.text ?? '{}');
+      } catch (err) {
+        answer = { status: 'error', reason: err instanceof Error ? err.message : 'Unknown error' };
+      }
+      if (answer.status !== 'ok') {
+        toast.error('Could not save the artifact', {
+          description: answer.status === 'conflict' ? 'It was changed elsewhere; reopen it to see the change.'
+            : answer.reason || 'Unknown error',
+        });
+        return null;
+      }
+      const patch = { id, content, context: JSON.stringify(answer.context ?? {}) };
+      const saved = (prev: Artifact[]) => prev.map(c => (String(c.id) === id ? { ...c, ...patch } as Artifact : c));
+      setArtifacts(saved);
+      setOpenedArtifacts(saved);
+      announceArtifactChange(patch);
+      return patch.context;
+    },
+    []
   );
 
   const removeArtifact = useCallback(
@@ -620,6 +650,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       patchArtifactLocally,
       createArtifact,
       updateArtifact,
+      writeDocument,
       removeArtifact,
       deleteArtifact,
       announceTrashed,
@@ -647,6 +678,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       patchArtifactLocally,
       createArtifact,
       updateArtifact,
+      writeDocument,
       removeArtifact,
       deleteArtifact,
       announceTrashed,

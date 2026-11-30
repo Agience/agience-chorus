@@ -28,11 +28,11 @@ Implemented (live):
 | `run_workflow_now` | Run a workflow once, now, on the one-shot job grant its owner approved at Origin, through the gateway, each step on its own persona |
 | `disarm_timer` | Disarm a Timer: forget its key; it does not fire again |
 | `reconcile` | Reconcile several accounts of one event: what all agree on, where they differ (with the accounts and evidence behind each version), what only one states; each difference raised for a person to settle |
-| `workflow_catalog` | What a workflow card's builder offers: the operators the caller may invoke (the platform's, their own, ones shared with them), the workflow's steps with what each links, and the caller's Inbox |
-| `prepare_runs` | Prepare a workflow's Runs collection, where each run is recorded as a Run card |
-| `add_workflow_step` | Add a step to a workflow card: an operator the caller may invoke, its artifacts kept as typed links from the workflow |
-| `remove_workflow_step` | Remove a step from a workflow card, with the links it kept to the artifacts it works on; the artifacts are untouched |
-| `invoke_connection` | Invoke an LLM connection card: send a conversation to the model it names, with the key it points at, on the caller's grant to that key |
+| `workflow_catalog` | What a workflow artifact's builder offers: the operators the caller may invoke (the platform's, their own, ones shared with them), the workflow's steps with what each links, and the caller's Inbox |
+| `prepare_runs` | Prepare a workflow's Runs collection, where each run is recorded as a Run artifact |
+| `add_workflow_step` | Add a step to a workflow artifact: an operator the caller may invoke, its artifacts kept as typed links from the workflow |
+| `remove_workflow_step` | Remove a step from a workflow artifact, with the links it kept to the artifacts it works on; the artifacts are untouched |
+| `invoke_connection` | Invoke an LLM connection artifact: send a conversation to the model it names, with the key it points at, on the caller's grant to that key |
 | `raise_item` | Raise an Inbox item: something that needs a person, with why, what it came from, and optionally an action approving it runs |
 | `set_item_state` | Move an Inbox item to triaged, resolved, or back to new, recorded in its history |
 | `approve_item` | Approve an Inbox item: run its action on the approver's credential, record the result, and resolve it |

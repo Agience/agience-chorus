@@ -4,9 +4,37 @@
   "inherits": [
     "application/json"
   ],
-  "description": "Backlog item — one piece of work, carried from open to closed: open, working, in cut (taken into a release), validated, shipped, closed (done, out of the open Backlog; closed_in names the release).",
+  "description": "Backlog item — one piece of work, carried from open to closed: open, working, in cut (taken into a release), validated, shipped, closed (done; closed_in names the release). Only open items show by default: each later state is a chip that shows the items in it.",
   "view": {
     "apart": {
+      "working": {
+        "label": "Working",
+        "when": {
+          "field": "context.state",
+          "equals": "working"
+        }
+      },
+      "in_cut": {
+        "label": "In cut",
+        "when": {
+          "field": "context.state",
+          "equals": "in_cut"
+        }
+      },
+      "validated": {
+        "label": "Validated",
+        "when": {
+          "field": "context.state",
+          "equals": "validated"
+        }
+      },
+      "shipped": {
+        "label": "Shipped",
+        "when": {
+          "field": "context.state",
+          "equals": "shipped"
+        }
+      },
       "closed": {
         "label": "Closed",
         "when": {
@@ -59,6 +87,21 @@
           ]
         },
         {
+          "path": "assignee",
+          "label": "Assignee",
+          "editable": true
+        },
+        {
+          "path": "role",
+          "label": "Role",
+          "editable": true
+        },
+        {
+          "path": "kind",
+          "label": "Kind",
+          "editable": true
+        },
+        {
           "path": "priority",
           "label": "Priority",
           "editable": true,
@@ -95,6 +138,16 @@
         {
           "path": "raised_by",
           "label": "Raised by",
+          "editable": true
+        },
+        {
+          "path": "ref",
+          "label": "Ref",
+          "editable": true
+        },
+        {
+          "path": "note",
+          "label": "Note",
           "editable": true
         }
       ]
@@ -168,6 +221,31 @@
     "closed_in": {
       "type": "string",
       "description": "The release it was closed in: set when the release that shipped it is recorded, or by hand for work verified earlier.",
+      "mutable": true
+    },
+    "assignee": {
+      "type": "string",
+      "description": "Who is working it, as role/session (build/8f); empty while it is open.",
+      "mutable": true
+    },
+    "role": {
+      "type": "string",
+      "description": "The role that works it, such as build, tester or deployment.",
+      "mutable": true
+    },
+    "kind": {
+      "type": "string",
+      "description": "What sort of work: fr, bug, chore, release.",
+      "mutable": true
+    },
+    "ref": {
+      "type": "string",
+      "description": "What it points at outside the Backlog: a requirement, a bug or a release id.",
+      "mutable": true
+    },
+    "note": {
+      "type": "string",
+      "description": "The latest progress note; each note is a new version, so the history is the item's versions.",
       "mutable": true
     }
   },

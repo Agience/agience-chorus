@@ -175,7 +175,7 @@
     }
   },
   "ui": {
-    "label": "LLM Connection",
+    "label": "LLM connection",
     "icon": "brain",
     "color": "#7c3aed",
     "badge_class": "bg-violet-100 text-violet-800",

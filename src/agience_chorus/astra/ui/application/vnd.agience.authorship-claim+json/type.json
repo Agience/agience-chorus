@@ -1,0 +1,39 @@
+{
+  "content_type": "application/vnd.agience.authorship-claim+json",
+  "version": 1,
+  "inherits": ["application/json"],
+  "description": "The result of checking the claim 'original human content, no AI' against a document's authorship record (FR-044). The content is the check: passed, the failing spans with their reasons, the authorship summary, C2PA-shaped assertions and what the check cannot prove. It is bound to the checked text by its hash, so it stays true of that version only.",
+  "context_schema": {
+    "title": { "type": "string", "description": "Display name.", "mutable": false },
+    "subject_artifact_id": { "type": "string", "description": "The document that was checked.", "index": ["lexical"], "mutable": false },
+    "version_hash": { "type": "string", "description": "sha256 of the checked text.", "index": ["lexical"], "mutable": false },
+    "claim": { "type": "string", "description": "The claim checked.", "mutable": false },
+    "passed": { "type": "boolean", "description": "Whether the record supports the claim.", "mutable": false }
+  },
+  "operations": {
+    "read": {
+      "enabled": true,
+      "requires_grant": "read",
+      "dispatch": { "kind": "artifact_crud" }
+    },
+    "delete": {
+      "enabled": true,
+      "requires_grant": "delete",
+      "dispatch": { "kind": "artifact_crud" },
+      "emits": [ { "event": "artifact.deleted", "phase": "after" } ]
+    }
+  },
+  "ui": {
+    "label": "Authorship Check",
+    "icon": "badge-check",
+    "color": "#0ea5e9",
+    "badge_class": "bg-sky-100 text-sky-800",
+    "tile_class": "",
+    "modes": ["floating", "preview"],
+    "states": ["view"],
+    "default_mode": "preview",
+    "default_state": "view",
+    "is_container": false,
+    "creatable": false
+  }
+}

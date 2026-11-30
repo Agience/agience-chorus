@@ -23,7 +23,7 @@
   },
   "ui": {
     "version": 1,
-    "label": "Synset",
+    "label": "Synonym set",
     "icon": "book-open",
     "modes": [
       "floating",

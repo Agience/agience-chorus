@@ -118,10 +118,8 @@ rpc('ui/initialize', { protocolVersion: '2026-01-26', clientInfo: { name: 'agien
 
 // Operators by name (BUG-045): their titles and forms are sealed under their owners' keys, which
 // Lumen does not open, so the app reads them here, in the person's session.
-async function named(c) {
-  const ids = [...new Set([...((c && c.operators) || []).map((o) => o.id),
-                           ...((c && c.steps) || []).map((st) => st.operator_id)].filter(Boolean))].slice(0, 100);
-  if (!ids.length) return c;
+async function describeOperators(c, ids) {
+  if (!ids.length) return;
   try {
     const got = (await tool('describe_operators', { ids })).operators || {};
     for (const o of c.operators || []) {
@@ -134,19 +132,38 @@ async function named(c) {
     }
     for (const st of c.steps || []) { const d = got[st.operator_id]; if (d && d.title) st.operator = d.title; }
   } catch { /* names stay as Lumen could read them */ }
+}
+
+// What the steps show waits on their own operators and links alone, read together.
+async function namedSteps(c) {
+  const steps = (c && c.steps) || [];
+  const ops = [...new Set(steps.map((st) => st.operator_id).filter(Boolean))].slice(0, 100);
   // What each step links, by title (BUG-053: the evidence showed as an id).
-  const linked = [...new Set(((c && c.steps) || []).flatMap((st) => Object.values(st.links || {}))
+  const linked = [...new Set(steps.flatMap((st) => Object.values(st.links || {}))
     .map((l) => l && l.id).filter(Boolean))].slice(0, 100);
-  if (linked.length) {
+  const links = async () => {
+    if (!linked.length) return;
     try {
       const items = (await tool('describe_items', { ids: linked })).items || {};
-      for (const st of c.steps || []) for (const l of Object.values(st.links || {})) {
+      for (const st of steps) for (const l of Object.values(st.links || {})) {
         const d = l && items[l.id]; if (d && d.title) l.title = d.title;
       }
     } catch { /* links stay as Lumen could name them */ }
-  }
+  };
+  await Promise.all([describeOperators(c, ops), links()]);
   return c;
 }
+
+// The other operators a person may add, read once the steps show.
+async function namedMenu(c) {
+  const inSteps = new Set(((c && c.steps) || []).map((st) => st.operator_id));
+  const ids = [...new Set(((c && c.operators) || []).map((o) => o.id)
+    .filter((id) => id && !inSteps.has(id)))].slice(0, 100);
+  await describeOperators(c, ids);
+  return c;
+}
+
+const named = (c) => namedSteps(c).then(namedMenu);
 
 // An operator whose form this session could not read (BUG-053, 2026-11-10: on staging an
 // unreadable operator showed no fields, and Add step took a step with no values).
@@ -186,9 +203,16 @@ function onCard(params) {
   refresh();
 }
 
+// Settles once the steps show; the menu's operators are read after, and nothing waits on them.
 function refresh() {
-  return tool('workflow_catalog', { workflow_id: artifactId, context: ctx }).then(named).then((c) => { catalog = c; loaded = true; render();
-    if (c.operators_error) status(c.operators_error, true); })
+  return tool('workflow_catalog', { workflow_id: artifactId, context: ctx }).then(namedSteps).then((c) => { catalog = c; loaded = true; render();
+    if (c.operators_error) status(c.operators_error, true);
+    namedMenu(c).then(() => {
+      if (catalog !== c) return;
+      render();
+      // An operator chosen before its form was read: its form now, while nothing is typed in it.
+      if (findOp($('newOp').value) && !$('newArgForm').querySelector('input, textarea, select')) showNewOp({});
+    }).catch(() => { /* the menu stays as Lumen could name it */ }); })
     .catch((e) => { failed = true; render(); status(e.message, true); });
 }
 
@@ -556,7 +580,7 @@ $('schedule').onclick = async () => {
   try {
     await saveNow();
     const every = $('every').value, when = $('when').value.trim();
-    const args = { workspace_id: catalog.workspace_id, target_artifact_id: artifactId, title: `${ctx.title || 'Workflow'} (schedule)` };
+    const args = { workspace_id: catalog.workspace_id, target_artifact_id: artifactId, title: `${ctx.title || 'Workflow'} (schedule)`, context: ctx };
     args[every] = every === 'every_minutes' ? Number(when) : when;
     if ($('inbox').checked && catalog.inbox_id) args.inbox_to = catalog.inbox_id;
     // The timer records each run where the workflow keeps its runs, so its key reaches them.

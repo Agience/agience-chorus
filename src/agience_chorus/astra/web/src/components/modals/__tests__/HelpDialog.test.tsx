@@ -18,6 +18,12 @@ describe('HelpDialog', () => {
     expect(FEEDBACK_HREF.startsWith('mailto:connect@agience.ai')).toBe(true);
   });
 
+  it('names Run now plainly and the roles the Share dialog offers', () => {
+    const body = (t: string) => GET_STARTED_STEPS.find((s) => s.title === t)?.body ?? '';
+    expect(body('Build a workflow')).toContain('then choose Run now. To run it on a schedule, add a timer.');
+    expect(body('Share it')).toContain('Viewer, Contributor, Editor, Collaborator or Admin');
+  });
+
   it('says "an artifact", never "a artifact"', () => {
     expect(article('artifact')).toBe('an');
     expect(article('card')).toBe('a');

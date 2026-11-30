@@ -9,7 +9,7 @@
 import type { Workspace } from '@/api/types/workspace';
 import { formatClock, formatDay } from './dates';
 
-export type Listed = Pick<Workspace, 'id'> & Partial<Pick<Workspace, 'name' | 'created_time' | 'label_at' | 'label_n'>>;
+export type Listed = Pick<Workspace, 'id'> & Partial<Pick<Workspace, 'name' | 'created_time' | 'label_at' | 'label_n' | 'inbox'>>;
 
 function shownName(ws: Listed): string {
   return String(ws.name ?? '').trim();
@@ -23,8 +23,10 @@ function shownTime(ws: Listed, now: Date): string {
   return ` · ${day} ${formatClock(when, ws.label_at === 'second')}`;
 }
 
-/** The label of one workspace, from the marks Mantle listed it with. */
+/** The label of one workspace, from the marks Mantle listed it with. A person has one Inbox, so it is
+ *  always just "Inbox", whatever else shares its name. */
 export function workspaceLabel(ws: Listed, now: Date = new Date()): string {
+  if (ws.inbox) return 'Inbox';
   const n = ws.label_n && ws.label_n > 1 ? ` (${ws.label_n})` : '';
   return `${shownName(ws)}${shownTime(ws, now)}${n}`;
 }

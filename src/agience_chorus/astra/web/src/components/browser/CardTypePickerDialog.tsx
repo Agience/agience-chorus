@@ -37,6 +37,7 @@ export default function CardTypePickerDialog({
                 key={type.content_type}
                 type="button"
                 onClick={() => onSelect(type.content_type)}
+                title={type.content_type}
                 className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-400 hover:bg-slate-50"
               >
                 <div
@@ -47,7 +48,6 @@ export default function CardTypePickerDialog({
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-slate-900">{type.label}</div>
-                  <div className="mt-1 break-all text-xs text-slate-500">{type.content_type}</div>
                 </div>
               </button>
             );

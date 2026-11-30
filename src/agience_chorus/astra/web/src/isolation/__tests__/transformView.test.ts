@@ -37,9 +37,12 @@ function openView() {
   const win = dom.window as Window & typeof globalThis;
   const deliver = (data: unknown) => win.dispatchEvent(new win.MessageEvent('message', { data }));
   const tick = () => new Promise((r) => setTimeout(r, 0));
+  const answered = new Set<number | undefined>();
+  // The view's oldest request by that name not yet answered.
   const answer = (name: string, result: unknown) => {
-    const req = sent.find((m) => m.method === 'tools/call' && m.params?.name === name);
+    const req = sent.find((m) => m.method === 'tools/call' && m.params?.name === name && !answered.has(m.id));
     if (!req) throw new Error(`the view did not ask for ${name}`);
+    answered.add(req.id);
     deliver({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
   };
   return { sent, deliver, tick, answer, doc: win.document };
@@ -74,6 +77,74 @@ describe('the workflow view', () => {
     expect(steps).not.toContain('no longer invoke');
     const labels = [...(doc.getElementById('newOp') as HTMLSelectElement).options].map((o) => o.textContent);
     expect(labels).toEqual(['Choose an operator…', 'Answer from my notes']);
+  });
+
+  it('shows its steps before the other operators a person may add are read', async () => {
+    const { deliver, tick, answer, sent, doc } = openView();
+    deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { content: [{ type: 'text', text: JSON.stringify(CARD) }] } });
+    await tick();
+    answer('workflow_catalog', { ...CATALOG, operators: [...CATALOG.operators,
+      { id: 'op-other', group: 'shared', title: '', slug: 'other' }] });
+    await tick();
+    const asked = () => sent.filter((m) => m.params?.name === 'describe_operators')
+      .map((m) => (m.params!.arguments as { ids: string[] }).ids);
+    // The steps' own operator and link are asked for together; the menu waits.
+    expect(asked()).toEqual([[OP]]);
+    answer('describe_operators', { operators: { [OP]: { title: 'Answer from my notes',
+      input_schema: { type: 'object', properties: { question: { type: 'string' } } } } } });
+    answer('describe_items', { items: { [NOTE]: { title: 'Smoke note' } } });
+    await tick(); await tick();
+
+    expect(hidden(doc, 'flowCard')).toBe(false);
+    expect(doc.getElementById('steps')!.textContent).toContain('evidence: Smoke note');
+    expect(asked()).toEqual([[OP], ['op-other']]);
+    answer('describe_operators', { operators: { 'op-other': { title: 'Another operator' } } });
+    await tick(); await tick();
+    const labels = [...(doc.getElementById('newOp') as HTMLSelectElement).options].map((o) => o.textContent);
+    expect(labels).toContain('Another operator');
+  });
+
+  it('says a step is added once the steps show, while the menu is still being read', async () => {
+    const { deliver, tick, answer, sent, doc } = openView();
+    const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+    deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { content: [{ type: 'text', text: JSON.stringify(CARD) }] } });
+    await tick();
+    const withOther = { ...CATALOG, operators: [...CATALOG.operators,
+      { id: 'op-other', group: 'shared', title: '', slug: 'other' }] };
+    answer('workflow_catalog', withOther);
+    await tick();
+    answer('describe_operators', { operators: { [OP]: { title: 'Answer from my notes',
+      input_schema: { type: 'object', properties: { question: { type: 'string' } } } } } });
+    answer('describe_items', { items: { [NOTE]: { title: 'Smoke note' } } });
+    await settle();
+    answer('describe_operators', { operators: { 'op-other': { title: 'Another operator' } } });
+    await settle();
+
+    (doc.getElementById('newOp') as HTMLSelectElement).value = OP;
+    doc.getElementById('newOp')!.dispatchEvent(new doc.defaultView!.Event('change'));
+    (doc.getElementById('addStep') as HTMLButtonElement).click();
+    await settle();
+    expect(doc.getElementById('status')!.textContent).toBe('Adding…');
+    answer('update_artifact', {});
+    await settle();
+    const step = { name: 'Answer', operator_id: OP, arguments: { question: 'what?' } };
+    answer('add_workflow_step', { run: { type: 'workflow', steps: [CARD.context.run.steps[0], step] } });
+    await settle();
+    answer('update_artifact', {});
+    await settle();
+    answer('workflow_catalog', withOther);
+    await settle();
+    answer('describe_operators', { operators: { [OP]: { title: 'Answer from my notes' } } });
+    answer('describe_items', { items: { [NOTE]: { title: 'Smoke note' } } });
+    await settle();
+
+    // The menu's own read is asked for and not yet answered.
+    const pending = sent.filter((m) => m.params?.name === 'describe_operators')
+      .map((m) => (m.params!.arguments as { ids: string[] }).ids);
+    expect(pending).toEqual([[OP], ['op-other'], [OP], ['op-other']]);
+    expect(doc.getElementById('status')!.textContent).toBe('Step added.');
   });
 
   it('shows the steps with the reason when the catalog cannot be read', async () => {

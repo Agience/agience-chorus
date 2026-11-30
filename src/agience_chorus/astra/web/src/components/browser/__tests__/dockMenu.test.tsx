@@ -32,8 +32,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <div data-testid="dock-menu">{children}</div>,
-  DropdownMenuItem: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) =>
-    <button type="button" onClick={onClick}>{children}</button>,
+  DropdownMenuItem: ({ children, onClick, ...rest }: { children: React.ReactNode; onClick?: () => void }) =>
+    <button type="button" onClick={onClick} {...rest}>{children}</button>,
 }));
 
 const header = () => render(
@@ -49,6 +49,8 @@ describe('the dock menu', () => {
     header();
     const menu = screen.getByTestId('dock-menu');
     expect(Array.from(menu.querySelectorAll('button')).map(b => b.textContent)).toEqual(['Agience', 'Shared with me']);
+    // Each entry carries its workspace's id, as a tab does, so a share that is not docked is found by id.
+    expect(Array.from(menu.querySelectorAll('button')).map(b => b.getAttribute('data-workspace-id'))).toEqual(['ws-3', 'ws-2']);
     fireEvent.click(screen.getByText('Shared with me'));
     expect(openWorkspaceTab).toHaveBeenCalledWith('ws-2');
   });

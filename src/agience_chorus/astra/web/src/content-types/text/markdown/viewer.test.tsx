@@ -1,7 +1,16 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import MarkdownCardViewer from './viewer';
+
+const shown = { md: '# Title\n\nBody' };
+const hooks: {
+  onUpdate?: (a: { editor: unknown }) => void;
+  onSave?: (v: string) => Promise<unknown>;
+  created?: boolean;
+} = {};
+const writeDocument = vi.fn(async (..._args: unknown[]) => '{}');
+const exportDocument = vi.fn(async (_id: string) => null);
 
 const fakeEditor = {
   commands: {
@@ -28,7 +37,7 @@ const fakeEditor = {
   can: () => ({ undo: () => true, redo: () => true }),
   storage: {
     markdown: {
-      getMarkdown: () => '# Title\n\nBody',
+      getMarkdown: () => shown.md,
     },
   },
   setEditable: vi.fn(),
@@ -36,8 +45,14 @@ const fakeEditor = {
 };
 
 vi.mock('@tiptap/react', () => ({
-  useEditor: (options?: { onCreate?: ({ editor }: { editor: typeof fakeEditor }) => void }) => {
-    options?.onCreate?.({ editor: fakeEditor });
+  useEditor: (options?: {
+    onCreate?: ({ editor }: { editor: typeof fakeEditor }) => void;
+    onUpdate?: (a: { editor: unknown }) => void;
+  }) => {
+    // TipTap runs onCreate once per editor, not once per render.
+    if (!hooks.created) options?.onCreate?.({ editor: fakeEditor });
+    hooks.created = true;
+    hooks.onUpdate = options?.onUpdate;
     return fakeEditor;
   },
   EditorContent: () => <div data-testid="editor-content">editor-content</div>,
@@ -77,15 +92,23 @@ vi.mock('@/hooks/useWorkspace', () => ({
       },
     ],
     updateArtifact: vi.fn(),
+    writeDocument,
   }),
 }));
 
+vi.mock('@/api/authorship', () => ({
+  exportDocument: (id: string) => exportDocument(id),
+}));
+
 vi.mock('@/hooks/useDebouncedSave', () => ({
-  useDebouncedSave: () => ({
+  useDebouncedSave: (_v: string, o: { onSave: (v: string) => Promise<unknown> }) => {
+    hooks.onSave = o.onSave;
+    return {
     isSaving: false,
     lastSaved: null,
     resetTracking: () => {},
-  }),
+    };
+  },
 }));
 
 vi.mock('@/components/preview/ContentRenderer', () => ({
@@ -97,6 +120,37 @@ vi.mock('@/components/preview/ContentRenderer', () => ({
 describe('MarkdownCardViewer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    hooks.created = false;
+    shown.md = '# Title\n\nBody';
+  });
+
+  const md = {
+    id: 'markdown-1',
+    context: JSON.stringify({ title: 'Untitled Markdown', content_type: 'text/markdown' }),
+    content: '# Title\n\nBody',
+    state: 'live' as const,
+  };
+
+  it('saves through write_document with the pasted range (FR-044)', async () => {
+    render(<MarkdownCardViewer artifact={md} state="edit" />);
+    // A typed line, then a pasted one: only the pasted characters are in the range.
+    shown.md = '# Title\n\nBody\n\nmine';
+    act(() => hooks.onUpdate?.({ editor: fakeEditor }));
+    fireEvent.paste(screen.getByTestId('editor-content'));
+    shown.md = '# Title\n\nBody\n\nmine\n\ncopied';
+    act(() => hooks.onUpdate?.({ editor: fakeEditor }));
+    await act(async () => { await hooks.onSave?.(shown.md); });
+    expect(writeDocument).toHaveBeenCalledWith(
+      'markdown-1', shown.md, JSON.stringify([[19, 27, { app: 'clipboard' }]]),
+    );
+  });
+
+  it('exports with the authorship summary from the toolbar', async () => {
+    render(<MarkdownCardViewer artifact={md} state="edit" />);
+    await act(async () => {
+      fireEvent.mouseDown(screen.getByTitle('Export with its authorship summary and claim check'));
+    });
+    expect(exportDocument).toHaveBeenCalledWith('markdown-1');
   });
 
   it('renders markdown output in view mode', () => {

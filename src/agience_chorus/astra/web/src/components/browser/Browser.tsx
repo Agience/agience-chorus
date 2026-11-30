@@ -114,11 +114,13 @@ export default function Browser({
   const latestArtifactsRef = useRef(artifacts);
   useEffect(() => { latestArtifactsRef.current = artifacts; }, [artifacts]);
 
-  const { workspaces, activeWorkspace, createWorkspace, setActiveWorkspaceId, updateWorkspace, deleteWorkspace, restoreWorkspace, openWorkspaceTab } = useWorkspaces();
+  const { workspaces, inboxPending, activeWorkspace, createWorkspace, setActiveWorkspaceId, updateWorkspace, deleteWorkspace, restoreWorkspace, openWorkspaceTab } = useWorkspaces();
   const { collections } = useCollections();
   // The person's Inbox: their oldest own workspace, as Mantle provisions it. Not their user id.
   const inboxWorkspaceId = useMemo(() => inboxWorkspaceIdOf(workspaces), [workspaces]);
-  // Use activeWorkspace ID, or fall back to inboxWorkspaceId if viewing a workspace, or empty string
+  // Use activeWorkspace ID, or fall back to inboxWorkspaceId if viewing a workspace, or empty string.
+  // While the marks are pending the Inbox is not yet named, so this is empty: nothing is shown or
+  // made in a workspace until it is.
   const workspaceId = activeWorkspace?.id || (activeSource?.type === 'workspace' ? inboxWorkspaceId : "") || "";
   const [editArtifact, setEditArtifact] = useState<ArtifactCreate | ArtifactUpdate | null>(null);
   const [isArtifactTypePickerOpen, setIsArtifactTypePickerOpen] = useState(false);
@@ -741,9 +743,10 @@ export default function Browser({
 
   // "New artifact" from the no-source empty state: dock the Inbox (its id is the user id),
   // make it active, and open the type picker. The created card lands in the Inbox.
-  const canCreateCardInInbox = Boolean(inboxWorkspaceId && workspaces.some(w => w.id === inboxWorkspaceId));
+  // Offered only once the marks have named the Inbox, never while they are pending.
+  const canCreateCardInInbox = !inboxPending && Boolean(inboxWorkspaceId && workspaces.some(w => w.id === inboxWorkspaceId));
   const handleCreateCardInInbox = useCallback(() => {
-    if (!inboxWorkspaceId || !workspaces.some(w => w.id === inboxWorkspaceId)) return;
+    if (inboxPending || !inboxWorkspaceId || !workspaces.some(w => w.id === inboxWorkspaceId)) return;
     if (dockedWorkspaceTabIdsPref && !dockedWorkspaceTabIdsPref.includes(inboxWorkspaceId)) {
       void updatePreferences({
         browser: { ...browserPrefs, dockedWorkspaceCardIds: [...dockedWorkspaceTabIdsPref, inboxWorkspaceId] },
@@ -751,7 +754,7 @@ export default function Browser({
     }
     setActiveWorkspaceId(inboxWorkspaceId);
     setIsArtifactTypePickerOpen(true);
-  }, [browserPrefs, dockedWorkspaceTabIdsPref, inboxWorkspaceId, setActiveWorkspaceId, updatePreferences, workspaces]);
+  }, [browserPrefs, dockedWorkspaceTabIdsPref, inboxPending, inboxWorkspaceId, setActiveWorkspaceId, updatePreferences, workspaces]);
 
   // Double-click tab to rename workspace. Also updates the workspace container
   // artifact so the new name is reflected in search results.
@@ -1007,6 +1010,11 @@ export default function Browser({
   const handleDeleteWorkspace = useCallback(async (id: string) => {
     const ws = workspaces.find(w => String(w.id) === String(id));
     if (!ws) return;
+    // Until the marks name the Inbox, any workspace might be it, so none is deleted.
+    if (inboxPending) {
+      toast.error('Workspaces are still loading; try again in a moment');
+      return;
+    }
     if (String(id) === String(inboxWorkspaceId)) {
       toast.error('The Inbox cannot be deleted');
       return;
@@ -1044,7 +1052,7 @@ export default function Browser({
       toast.error(status === 403 ? 'Only someone who may delete this workspace can delete it'
         : 'Could not delete the workspace', { description: errorDetail(err, '') || undefined });
     }
-  }, [browserPrefs, dangerConfirm, deleteWorkspace, dockedWorkspaceTabIdsPref, inboxWorkspaceId, openWorkspaceTab, restoreWorkspace, updatePreferences, workspaces]);
+  }, [browserPrefs, dangerConfirm, deleteWorkspace, dockedWorkspaceTabIdsPref, inboxPending, inboxWorkspaceId, openWorkspaceTab, restoreWorkspace, updatePreferences, workspaces]);
 
   // Artifacts dropped on a workspace's tab go into that workspace, and out of the open one when they
   // came from it (BUG-018, 2026-11-10: a drop on a tab fell through to the tab bar, which made a new
@@ -1328,6 +1336,10 @@ export default function Browser({
         String(w.id) === String(artifact.root_id ?? '') ||
         String(w.id) === String(artifact.collection_id ?? '')
       )?.id ?? null;
+    if (actxContentType === WORKSPACE_CONTENT_TYPE && inboxPending && mode === 'delete') {
+      toast.error('Workspaces are still loading; try again in a moment');
+      return;
+    }
     const isInboxRef = actxContentType === WORKSPACE_CONTENT_TYPE && resolvedWsId === inboxWorkspaceId;
     const isPermanent = !isInboxRef && mode === 'delete';
 
@@ -1398,7 +1410,7 @@ export default function Browser({
     }
 
     await removeArtifact(String(artifact.id));
-  }, [activeSource?.id, activeSource?.type, activeWorkspace?.id, dangerConfirm, deleteArtifact, inboxWorkspaceId, removeArtifact, undockWorkspaceIfNeeded, workspaceId, workspaces]);
+  }, [activeSource?.id, activeSource?.type, activeWorkspace?.id, dangerConfirm, deleteArtifact, inboxPending, inboxWorkspaceId, removeArtifact, undockWorkspaceIfNeeded, workspaceId, workspaces]);
 
   browserRemoveRef.current = (artifact: Artifact) => handleBrowserRemove(artifact);
 

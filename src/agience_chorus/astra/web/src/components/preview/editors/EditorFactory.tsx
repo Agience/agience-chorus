@@ -5,7 +5,7 @@ interface EditorFactoryProps {
   content: string;
   mime?: string;
   filename?: string;
-  onChange: (newContent: string) => void;
+  onChange: (newContent: string, pasted: boolean) => void;
   onBlur?: () => void;
   onEscape?: () => void;
   autoFocus?: boolean;

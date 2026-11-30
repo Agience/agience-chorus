@@ -151,7 +151,7 @@
     }
   },
   "ui": {
-    "label": "MCP Server",
+    "label": "MCP server",
     "icon": "server",
     "color": "#64748b",
     "badge_class": "bg-slate-100 text-slate-800",

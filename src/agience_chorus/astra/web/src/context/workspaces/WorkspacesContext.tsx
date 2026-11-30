@@ -4,6 +4,9 @@ import { Workspace } from '../workspace/workspace.types';
 
 export interface WorkspacesContextType {
   workspaces: Workspace[];
+  /** True until Crystal's marks have named the Inbox. While it holds, nothing acts on a missing
+   *  Inbox: Inbox actions wait or stay disabled. */
+  inboxPending: boolean;
   activeWorkspace: Workspace | null;
   activeWorkspaceId: string | null;  
   createWorkspace: (name: string, description: string, options?: { activate?: boolean }) => Promise<Workspace>;  

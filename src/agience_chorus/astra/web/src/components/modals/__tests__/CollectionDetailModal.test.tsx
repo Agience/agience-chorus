@@ -100,7 +100,9 @@ describe('CollectionDetailModal', () => {
     const address = await screen.findByPlaceholderText(/email/i);
     fireEvent.change(address, { target: { value: 'carol@x.test' } });
     fireEvent.click(screen.getByRole('button', { name: /^send invite$/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /^confirm and send$/i }));
+    // Confirm opens once Origin's preview is shown; there is nothing to confirm before it.
+    await screen.findByTestId('grant-invite-preview');
+    fireEvent.click(screen.getByRole('button', { name: /^confirm and send$/i }));
     await waitFor(() => expect(createGrantMock).toHaveBeenCalled());
     expect(createGrantMock.mock.calls[0][1]).toMatchObject({
       grantee_type: 'invite', target_entity: 'carol@x.test', target_entity_type: 'email' });

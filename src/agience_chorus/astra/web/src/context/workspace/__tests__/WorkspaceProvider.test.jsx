@@ -699,7 +699,7 @@ describe('WorkspaceProvider', () => {
   // 2026-10-23, a tester: a note whose only home is a workspace shown in a window could not be
   // edited there, and its editor vanished while typing.
   describe('An artifact opened from outside the active workspace', () => {
-    const elsewhere = mockArtifact({ id: 'zeta', title: 'ZETA', state: 'live', content: 'a' });
+    const elsewhere = mockArtifact({ id: 'zeta', title: 'ZETA', state: 'live', content: 'a', allowed_actions: ['read', 'update'] });
 
     function OpenedConsumer() {
       const w = useWorkspace();
@@ -726,6 +726,24 @@ describe('WorkspaceProvider', () => {
       await user.click(screen.getByText('panel'));
       await waitFor(() => expect(screen.getByTestId('content')).toHaveTextContent('ab'));
       expect(updateWorkspaceArtifact).toHaveBeenCalledWith('ws-1', 'zeta', { content: 'ab' });
+    });
+
+    it('is not editable for a Viewer, whom Mantle allows only to read it (B-1930)', async () => {
+      const user = userEvent.setup();
+      const viewed = { ...elsewhere, allowed_actions: ['read'] };
+      function Viewed() {
+        const w = useWorkspace();
+        const opened = w.openedArtifacts.find((a) => a.id === 'zeta');
+        return (
+          <div>
+            <div data-testid="editable">{String(w.isEditable(opened ?? viewed))}</div>
+            <button onClick={() => w.keepOpenedArtifact(viewed)}>open</button>
+          </div>
+        );
+      }
+      render(<WorkspaceProvider><Viewed /></WorkspaceProvider>);
+      await user.click(screen.getByText('open'));
+      expect(screen.getByTestId('editable')).toHaveTextContent('false');
     });
 
     it('is not editable when archived', async () => {

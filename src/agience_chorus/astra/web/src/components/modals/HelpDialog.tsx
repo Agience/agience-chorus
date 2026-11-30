@@ -68,7 +68,7 @@ export default function HelpDialog({ isOpen, onClose, defaultTab = 'start' }: He
           <TabsContent value="glossary">
             <div className="mt-3">
               <p className="text-sm text-muted-foreground">
-                In Agience, a “knowledge unit” is just {article(nounLower)} {nounLower}. Different kinds of {PRODUCT_NOUN.plural.toLowerCase()} (decisions, actions, constraints, claims) are represented by metadata and evidence.
+                Everything in Agience is {article(nounLower)} {nounLower}. Its type, tags and evidence say what kind it is: a decision, an action, a claim.
               </p>
 
               <Separator className="my-4" />

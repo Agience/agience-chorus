@@ -5,6 +5,19 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-11-29
+
+### Added
+- Backlog items carry an assignee, role, kind, reference and note, with a chip for each later state.
+- The Markdown editor records what you paste, saves through the document writer, and exports a document.
+
+### Changed
+- Facet lists workspaces from Mantle, and the share dialogue and dock menus are steadier.
+- Invites name the role they grant.
+
+### Fixed
+- Facet sends titles exactly as they are shown, and numbers new items against the shown titles.
+
 ## [0.5.3] - 2026-11-18
 
 ### Added
@@ -41,7 +54,7 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 - `scripts/ci-web.sh <app>` runs the web app's CI in one command: it checks the Node major named in the workflow, then does a clean install, the production build, the tests where the app has a suite, and lint. The `web` job in `ci.yml` runs this script.
 - Creating a workspace with `+` now opens a name prompt, offering the first free "Untitled workspace" number. Workspaces created by drop also take a free name.
 - Workspaces with the same name are told apart in the tab bar, the workspace list and the command palette by the day they were made, for example "Untitled workspace · Nov 3".
-- "Add to workspace" now asks which workspace to link the artifact to, from the card menu and the artifact views.
+- "Add to workspace" now asks which workspace to link the artifact to, from the artifact menu and the artifact views.
 - Every artifact's context menu offers "Copy ID", in workspaces, in search results and on types that declare their own actions.
 - A pending email invite in the share dialog shows the address it was sent to and when it was sent.
 - "Resend" for a pending invite is now confirmed inline in the share dialog, with "Confirm and resend" and "Cancel", rather than through native browser dialogs.
@@ -49,7 +62,7 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ### Changed
 - A refusal from Origin on a job grant now ends the wait at once and shows Origin's own reason.
 - Removing an artifact from a workspace shows the server's explanation when it is refused.
-- Removal and creation messages now say "artifact" instead of "card".
+- Removal and creation messages say "artifact".
 - The bundled DM Sans font files in `fonts.css` are referenced by a path relative to the stylesheet, so the build emits them as assets and the app serves them.
 
 ## [0.5.2] - 2026-11-15
@@ -66,9 +79,9 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 - Workspaces with the same name are told apart by the day they were created, in the tabs, the undocked-workspace menu and the command palette.
 - "Resend" on a pending invite in `ShareDialog` is confirmed inline with "Confirm and resend", with Origin's preview, in place of a native browser confirm dialog.
 - A refusal from Origin while waiting on a job grant ends the wait at once and shows Origin's own reason.
-- Removing a card from a workspace that the server refuses shows the server's reason in an error toast.
+- Removing an artifact from a workspace that the server refuses shows the server's reason in an error toast.
 - Invite refusals in `ShareDialog`, including the unverified-sender 403, are shown in Origin's own words.
-- The `web` job in `.github/workflows/ci.yml` runs `scripts/ci-web.sh`, so GitHub and node 45's gate run the same steps.
+- The `web` job in `.github/workflows/ci.yml` runs `scripts/ci-web.sh`, so GitHub and the internal gate run the same steps.
 - The DM Sans font files in `fonts.css` are referenced by a path relative to the stylesheet, so the build emits them as assets and the app serves them.
 
 ## [0.5.1] - 2026-11-14
@@ -109,7 +122,7 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 - New content type `application/vnd.agience.agent-memory+json`, for an agent's memory facts. Its `kind` is feedback, project, reference or user, and it has `name`, `summary`, `agent` and `title` fields.
 
 ### Changed
-- Keys made through `createKeyOver` carry `expires_at`; the Key card asks for 1 to 365 days (30 by default) and shows the expiry, and the `application/vnd.agience.mcp-client+json` view asks for keys that expire a year from creation.
+- Keys made through `createKeyOver` carry `expires_at`; the Key artifact asks for 1 to 365 days (30 by default) and shows the expiry, and the `application/vnd.agience.mcp-client+json` view asks for keys that expire a year from creation.
 - `ShareDialog` shows invite failures inside the dialog. An unverified sender is told to verify their email address and then send the invite again. Other refusals show the reason Origin gave.
 - A refused `create_api_key` call returns the server's own reason, such as where keys are made, instead of a bare HTTP error.
 - The `application/vnd.agience.mcp-server+json` edit form has labels tied to its inputs, and its transport buttons expose their pressed state.
@@ -138,7 +151,7 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ## [0.2.28] - 2026-11-11
 
 ### Fixed
-- A create refused from the card editor is shown, with the server's reason, instead of only logged to the console (BUG-061).
+- A create refused from the artifact editor is shown, with the server's reason, instead of only logged to the console (BUG-061).
 
 ## [0.2.27] - 2026-11-10
 
@@ -156,7 +169,7 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ## [0.2.25] - 2026-11-10
 
 ### Changed
-- "Run now" in the workflow editor asks for a one-shot grant (John, 2026-11-10): the app shows what the run reaches (the workflow, its steps' operators and the items they link, the links read in the person's session), the person approves that one run at Origin, and Lumen (`run_workflow_now`) runs it through the gateway on that grant, so a step can read the person's sealed items within it. `workflow_reach` names the reach.
+- "Run now" in the workflow editor asks for a one-shot grant: the app shows what the run reaches (the workflow, its steps' operators and the items they link, the links read in the person's session), the person approves that one run at Origin, and Lumen (`run_workflow_now`) runs it through the gateway on that grant, so a step can read the person's sealed items within it. `workflow_reach` names the reach.
 - A timer's reach takes the target workflow's links as the person's session lists them (BUG-051): a persona cannot list a link to an item it cannot open, so a linked note was left out of the grant and its step failed.
 
 ## [0.2.24] - 2026-11-10
@@ -178,8 +191,8 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ## [0.2.21] - 2026-11-10
 
 ### Fixed
-- The workflow editor names each operator and recipe, and shows its description and input form (BUG-045). They are sealed under their owners' keys, so Lumen's catalog called every one "Operator"; the app reads them in the person's session (`describe_operators`: operators only, title, description and input form only, at most 100 at once).
-- The workflow editor adds, removes and runs steps of a person's own workflow (BUG-044). Its steps, Runs collection and title are sealed under the person's key, which Lumen's persona delegation does not open (John, 2026-11-10), so Lumen read none of them and its write was refused (403). The editor now sends Lumen the context it already holds in the person's session; Lumen checks the operator, makes the typed links and returns the steps, and the editor saves them as the person. Running from the editor and listing a workflow's steps read the same context. Lumen still confirms the person can read the workflow, and every step runs on their own grants.
+- The workflow editor names each operator and recipe, and shows its description and input form (BUG-045). They are sealed under their owners' keys, so Lumen's catalogue called every one "Operator"; the app reads them in the person's session (`describe_operators`: operators only, title, description and input form only, at most 100 at once).
+- The workflow editor adds, removes and runs steps of a person's own workflow (BUG-044). Its steps, Runs collection and title are sealed under the person's key, which Lumen's persona delegation does not open, so Lumen read none of them and its write was refused (403). The editor now sends Lumen the context it already holds in the person's session; Lumen checks the operator, makes the typed links and returns the steps, and the editor saves them as the person. Running from the editor and listing a workflow's steps read the same context. Lumen still confirms the person can read the workflow, and every step runs on their own grants.
 
 ## [0.2.20] - 2026-11-10
 
@@ -190,12 +203,12 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ## [0.2.19] - 2026-11-10
 
 ### Fixed
-- A once-timer saved for a later time while armed runs again at that time (BUG-041). Its first run was taken as its only one, and an armed timer's card was read only when its last-read schedule said it was due, so an edit made after arming was never seen. An armed timer's card is now read again every 15 minutes, and a once-timer runs whenever its time is after its last run.
+- A once-timer saved for a later time while armed runs again at that time (BUG-041). Its first run was taken as its only one, and an armed timer's artifact was read only when its last-read schedule said it was due, so an edit made after arming was never seen. An armed timer's artifact is now read again every 15 minutes, and a once-timer runs whenever its time is after its last run.
 
 ## [0.2.18] - 2026-11-10
 
 ### Fixed
-- An artifact dropped on a workspace's tab goes into that workspace, and out of the open one when it came from it (BUG-018). The drop fell through to the tab bar, which made a new "Untitled Workspace" of it, so the card seemed moved and the workspace named never held it.
+- An artifact dropped on a workspace's tab goes into that workspace, and out of the open one when it came from it (BUG-018). The drop fell through to the tab bar, which made a new "Untitled Workspace" of it, so the artifact seemed moved and the workspace named never held it.
 - Assign to Collections offers the workspaces the person may add to, marked as workspaces, after the collections (BUG-014): an artifact can be placed into a workspace shared with them.
 - Docked tabs are no longer lost to another tab or device (BUG-016). The server replaces the docked list whole, and each page wrote it from what it last read, so one holding an older copy undocked what was docked since. A change is now applied as that page's additions and removals, to the server's list as it is now.
 - A workspace can be deleted: right-click its tab (BUG-039). After a confirmation it goes for everyone it is shared with; what it holds is detached, not deleted. The Inbox is never offered.
@@ -208,7 +221,7 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ## [0.2.16] - 2026-11-10
 
 ### Fixed
-- A timer can be armed and run (BUG-024): its settings are sealed under its owner's key, which only its job grant opens for Lumen (John, 2026-11-10). Before the grant, `timer_reach` names what it needs to read (`need`) and the host reads those in the person's own session and asks again with their contexts, taken only for items Mantle shows the person can read; the list that results is what the person approves at Origin. Once approved, Lumen reads the timer's schedule on the grant's own delegation.
+- A timer can be armed and run (BUG-024): its settings are sealed under its owner's key, which only its job grant opens for Lumen. Before the grant, `timer_reach` names what it needs to read (`need`) and the host reads those in the person's own session and asks again with their contexts, taken only for items Mantle shows the person can read; the list that results is what the person approves at Origin. Once approved, Lumen reads the timer's schedule on the grant's own delegation.
 
 ## [0.2.15] - 2026-11-10
 
@@ -232,8 +245,8 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ## [0.2.12] - 2026-11-10
 
 ### Fixed
-- The workspace's selection bar stands aside while the person works in a floating window (BUG-019). It acts on the workspace grid's selection, and a right-click on a card in a collection window showed "1 selected" for the collection selected behind it: "Assign to Collections" then nested that collection instead of the card clicked. A press inside a window (`data-floating-window`) hides it; a press on the grid, or closing the window, brings it back (`hooks/useWindowInUse`).
-- "Assign to collections…" works in a collection window (BUG-020): the window's cards had no handler, so the menu item did nothing. It opens the collection picker for that card.
+- The workspace's selection bar stands aside while the person works in a floating window (BUG-019). It acts on the workspace grid's selection, and a right-click on an artifact in a collection window showed "1 selected" for the collection selected behind it: "Assign to Collections" then nested that collection instead of the artifact clicked. A press inside a window (`data-floating-window`) hides it; a press on the grid, or closing the window, brings it back (`hooks/useWindowInUse`).
+- "Assign to collections…" works in a collection window (BUG-020): the window's artifacts had no handler, so the menu item did nothing. It opens the collection picker for that artifact.
 - A window's Collections panel shows the memberships a change made at once (BUG-021), where it kept the old ones until a reload. The window, the collection window and the change itself share one helper (`api/collections.setArtifactCollections`), which tries every add and removal, reports a partial failure with what did change, and returns the memberships held afterwards.
 
 ## [0.2.11] - 2026-11-09
@@ -340,7 +353,7 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 - A persona sends a credential's secret only to an endpoint the credential itself names (`_secrets.use_secret(..., endpoint=)`): the list is sealed with the secret and must equal the one Mantle's `/use` returns. Iris resolves an MCP server's endpoint before it asks for the secret; the Gmail exchange uses the token endpoint; Lumen the provider's own address. A credential that names no endpoint is sent nowhere.
 
 ### Fixed
-- A persona opens the credential copy Mantle hands it under the credential's id, as it was sealed (`_secrets.use_secret`); it opened it under `<secret>|<card>`, which no copy was sealed under, so every use failed.
+- A persona opens the credential copy Mantle hands it under the credential's id, as it was sealed (`_secrets.use_secret`); it opened it under `<secret>|<artifact>`, which no copy was sealed under, so every use failed.
 
 ### Changed (review 8)
 - Facet's sign-in hands a service provider other than the platform's own app (Ember at lumen.agience.ai, any persona page) only a delegation Origin narrows to it (RFC 8693 token exchange at `/auth/token`, `audience` `ember` or the page's origin), never the person's full token; if Origin issues none, the provider gets nothing.
@@ -357,7 +370,7 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ## [0.2.8] - 2026-10-30
 
 ### Changed
-- A created card is always kept. Closing a new card's window without typing into it no longer discards it a second later, which read as a card that disappeared.
+- A created artifact is always kept. Closing a new artifact's window without typing into it no longer discards it a second later, which read as an artifact that disappeared.
 
 ## [0.2.7] - 2026-10-30
 
@@ -416,69 +429,69 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ### Changed
 - Lumen's `synthesize` returns evidence and nothing else: it no longer runs the numeric forecaster (`op.reason`) on a series pasted into the question, a different job from answering from what the caller holds. The forecaster stays an operator of its own.
-- A card created or updated in another tab arrives with its title: the change feed carries no title any more (it is sealed with the content), so the app completes each descriptor with an authorized read before showing it.
-- A card view's save keeps what was written to the card while the view was open: each key the view changed takes the view's value, every other key keeps the stored one. Disarming a timer from its card wrote the view's copy back whole and erased Lumen's record of its runs.
-- A workspace tab opened while the previous workspace was still loading shows its own cards. The previous workspace's list arrived after the switch and replaced them, so the Inbox tab could show another workspace's cards.
+- An artifact created or updated in another tab arrives with its title: the change feed carries no title any more (it is sealed with the content), so the app completes each descriptor with an authorized read before showing it.
+- An artifact view's save keeps what was written to the artifact while the view was open: each key the view changed takes the view's value, every other key keeps the stored one. Disarming a timer from its artifact wrote the view's copy back whole and erased Lumen's record of its runs.
+- A workspace tab opened while the previous workspace was still loading shows its own artifacts. The previous workspace's list arrived after the switch and replaced them, so the Inbox tab could show another workspace's artifacts.
 - A workflow step whose tool refused (a Transform passing on its tool's result, `isError` inside) fails the workflow, and its timer records the run as failed. A step naming a tool its persona does not have answered "Unknown tool" inside a result marked successful, and the workflow reported completion.
 - Platform mail (plan receipts and usage warnings) is Iris's own operation (`/iris/platform-mail`), open to the chorus host's platform identity only. Ophan resolves the address and asks Iris; Iris obtains the platform-mail system delegation as itself and has the platform authorizer's secrets released sealed to its own key. Ophan invoked the email operator on Mantle (which serves no operations) under a delegation addressed to Mantle, which Iris refused, and the system principal held `read` on the secrets: no receipt or usage warning was ever sent.
 - A workflow step, `chain_tasks` and Lumen's grounding call another persona with the caller's own token, not Lumen's delegation; every cross-persona step answered 401. A step whose result carries an error fails the workflow, and a timer records the run as failed (`timer_state.last_ok`); both were reported as successes.
-- Workflow tool steps and `chain_tasks` call a persona by name (or a person's MCP server by id) through Crystal's `/personas` routes. They posted to `/artifacts/<name>/op/invoke`, which names no artifact, and every step answered 404. An MCP server card's resources are read the same way; its three operations that named a removed Mantle importer are gone.
-- The Key card issues a key over the collections it names, read only or read and write, and can revoke it. It sent the retired `scopes` and `resource_filters`, which Mantle does not read, so every key made from a Key card reached nothing; and it had no way to revoke. An MCP client card's key is likewise a grant on the client's workspace.
-- Card viewers open: a type's view is read from the persona that serves it, and the view's tools are called on that persona, through Crystal's `/personas` routes. Every `vnd.agience.*` viewer (Key, Chat, Account and the rest) said its server was not running, because the app looked the persona up as an MCP-server artifact and none exists. The Tools and Resources panels and the sidebar list the personas with their tools and resources, beside any MCP-server artifacts.
-- A new card is added to the workspace once: its "created" event can arrive before the create request answers, and both added it.
-- The Archived filter in a workspace or collection loads its archived artifacts from the server, counts them, and shows them read-only with Restore and Delete. Restore returns the card to the live list.
+- Workflow tool steps and `chain_tasks` call a persona by name (or a person's MCP server by id) through Crystal's `/personas` routes. They posted to `/artifacts/<name>/op/invoke`, which names no artifact, and every step answered 404. An MCP server artifact's resources are read the same way; its three operations that named a removed Mantle importer are gone.
+- The Key artifact issues a key over the collections it names, read only or read and write, and can revoke it. It sent the retired `scopes` and `resource_filters`, which Mantle does not read, so every key made from a Key artifact reached nothing; and it had no way to revoke. An MCP client artifact's key is likewise a grant on the client's workspace.
+- Artifact viewers open: a type's view is read from the persona that serves it, and the view's tools are called on that persona, through Crystal's `/personas` routes. Every `vnd.agience.*` viewer (Key, Chat, Account and the rest) said its server was not running, because the app looked the persona up as an MCP-server artifact and none exists. The Tools and Resources panels and the sidebar list the personas with their tools and resources, beside any MCP-server artifacts.
+- A new artifact is added to the workspace once: its "created" event can arrive before the create request answers, and both added it.
+- The Archived filter in a workspace or collection loads its archived artifacts from the server, counts them, and shows them read-only with Restore and Delete. Restore returns the artifact to the live list.
 - Search's Advanced panel is applied: the tag, the type (now including Markdown and Plain text), Exact words, and a new option to search archived artifacts instead are written into the recall request. A filter with no search text says that filters narrow a search. Search results keep recall's order instead of the view's sort.
-- Right-click "Assign to collections…" opens the same picker as the toolbar, and a card's collection indicator updates as soon as it is assigned.
-- Removing a card from a workspace or collection keeps it removed: the card no longer came back from the workspace's own list, or, in a container's card window, from the cards that still listed it. Failed removals say so.
-- A workspace opened as a card window says workspace in its labels and has a New card button that creates the card there.
-- A collection's card window no longer shows archived cards the workspace still holds.
+- Right-click "Assign to collections…" opens the same picker as the toolbar, and an artifact's collection indicator updates as soon as it is assigned.
+- Removing an artifact from a workspace or collection keeps it removed: the artifact no longer came back from the workspace's own list, or, in a container's artifact window, from the artifacts that still listed it. Failed removals say so.
+- A workspace opened as an artifact window says workspace in its labels and has a New artifact button that creates the artifact there.
+- A collection's artifact window no longer shows archived artifacts the workspace still holds.
 - A link to a workspace this account cannot open says so instead of opening the Inbox.
 - The Help glossary describes artifacts, workspaces, collections, versions and archiving as they work now.
-- A removal that archived the card (it was in no other workspace or collection) says so, and points to the Archived filter.
-- New cards take numbered default titles ("Untitled Search 2") when the plain one is taken.
-- A new card closed with no content and its default title is discarded.
-- An edit still waiting on its autosave when a card window closes is saved rather than lost.
+- A removal that archived the artifact (it was in no other workspace or collection) says so, and points to the Archived filter.
+- New artifacts take numbered default titles ("Untitled Search 2") when the plain one is taken.
+- A new artifact closed with no content and its default title is discarded.
+- An edit still waiting on its autosave when an artifact window closes is saved rather than lost.
 - The search panel shows the query it sent, with each applied filter as a chip, and Clear filters runs the search again.
-- Double-clicking an archived card opens it read-only with Restore.
-- Removing a card offers Undo.
+- Double-clicking an archived artifact opens it read-only with Restore.
+- Removing an artifact offers Undo.
 - The multi-select toolbar's Drop reads "Remove from <workspace or collection>", and removes through the workspace, so a bulk removal stays removed.
-- A card with a blank title shows the first line of its content.
-- A card's Type in the Info panel is read-only.
+- An artifact with a blank title shows the first line of its content.
+- An artifact's Type in the Info panel is read-only.
 - Every type inherits from Artifact (`*/*`): an artifact whose type nothing declares shows as an Artifact, never as a File, and an Agience or `+json` data type never falls to File. File is the catch-all for file formats only.
-- A card's Collections panel lists every container it is in, workspaces included, and names a container it has not loaded by reading it.
-- A container opened as a card shows its own name and description.
+- An artifact's Collections panel lists every container it is in, workspaces included, and names a container it has not loaded by reading it.
+- A container opened as an artifact shows its own name and description.
 - The web app's build reads the builtin types from `agience-crystal/src/crystal/types`.
-- The Inbox is the person's oldest own workspace, as Mantle provisions it, not their user id. With no workspace tab open, a new card was sent to the user id and refused as not found.
-- Delete moves a card to Trash instead of deleting it: the confirmation says so, and a toast offers Undo and View Trash. A bulk delete announces once.
+- The Inbox is the person's oldest own workspace, as Mantle provisions it, not their user id. With no workspace tab open, a new artifact was sent to the user id and refused as not found.
+- Delete moves an artifact to Trash instead of deleting it: the confirmation says so, and a toast offers Undo and View Trash. A bulk delete announces once.
 - Trash, from the trash button in the header: what you deleted in the last 30 days, when each goes for good, with Restore and Delete permanently. The Help glossary describes it.
-- A new card closed untouched is still deleted for good, not moved to Trash.
-- A new card is discarded on close only when the server still holds it empty under its default title, and an edited card is never a new card again. A card edited just before its window closed was deleted from a stale local copy.
+- A new artifact closed untouched is still deleted for good, not moved to Trash.
+- A new artifact is discarded on close only when the server still holds it empty under its default title, and an edited artifact is never a new artifact again. An artifact edited just before its window closed was deleted from a stale local copy.
 - The bundle check's control corrupts a copy of the tree instead of the shipped payloads, which other suites read while it runs.
-- A workflow is built from operators, not tools: the builder offers the operators the person may invoke, grouped as the platform's, their own and ones shared with them; each step names its operator and is invoked through its grant. An argument naming an artifact is chosen with the app's picker and kept as a typed link from the workflow (`@link.<key>.<argument>`), shown on the step by the linked artifact's name; it can instead take what an earlier step returned. The recipes are the platform's own operators. A card that ran a tool directly offers to be rebuilt as steps.
+- A workflow is built from operators, not tools: the builder offers the operators the person may invoke, grouped as the platform's, their own and ones shared with them; each step names its operator and is invoked through its grant. An argument naming an artifact is chosen with the app's picker and kept as a typed link from the workflow (`@link.<key>.<argument>`), shown on the step by the linked artifact's name; it can instead take what an earlier step returned. The recipes are the platform's own operators. An artifact that ran a tool directly offers to be rebuilt as steps.
 - The app's picker offers the content types an argument accepts (collections when it names none), and answers with the role it was opened for and the chosen artifact's name.
 - Arming a timer asks Lumen what its key must reach (`timer_reach`): its workspace and target, where it records and raises, and each operator and linked artifact of the workflow it runs. The person approves that list.
-- A timer on a card made before steps were operators reaches the platform operator behind each tool it calls directly, so the platform's gate lets its key through.
-- Running a tool or prompt on an MCP server a person added (Iris's `call_mcp_server`, `tools/call` and `prompts/get`) needs `invoke` on the server's card; seeing what it offers needs `read`. A card shared to be seen also let its reader run every tool on the server.
+- A timer on an artifact made before steps were operators reaches the platform operator behind each tool it calls directly, so the platform's gate lets its key through.
+- Running a tool or prompt on an MCP server a person added (Iris's `call_mcp_server`, `tools/call` and `prompts/get`) needs `invoke` on the server's artifact; seeing what it offers needs `read`. An artifact shared to be seen also let its reader run every tool on the server.
 - Removing a step from a workflow (Lumen's `remove_workflow_step`, the builder's Remove) removes the links it kept to the artifacts it works on; the artifacts are untouched.
-- A card's History names each reader by the name its owner gave the grant that reaches them, on the card or on a container it is in (an invitation's name is kept when it is claimed), instead of "Someone else" and an id. Only the owner reads the access log and lists grants, so nobody learns a name they did not give.
-- A workspace has an Upload button beside New card: files chosen there arrive as a drop would bring them, so a phone, which cannot drag, can add a photo (its picker offers the camera). The "More" button beside it, which did nothing, is gone.
-- Three controls that led nowhere are gone: "Send to AI Agent" on a multi-card selection (an alert saying it was coming), Settings' empty General tab, and the admin page's empty Integrations tab.
+- An artifact's History names each reader by the name its owner gave the grant that reaches them, on the artifact or on a container it is in (an invitation's name is kept when it is claimed), instead of "Someone else" and an id. Only the owner reads the access log and lists grants, so nobody learns a name they did not give.
+- A workspace has an Upload button beside New artifact: files chosen there arrive as a drop would bring them, so a phone, which cannot drag, can add a photo (its picker offers the camera). The "More" button beside it, which did nothing, is gone.
+- Three controls that led nowhere are gone: "Send to AI Agent" on a multi-artifact selection (an alert saying it was coming), Settings' empty General tab, and the admin page's empty Integrations tab.
 - The share dialog offers the `contributor` role: adds, and changes nothing of others.
 - History and the collection dialog no longer show commits, which are not part of the model: each change is a new version of the same root. History shows the access record; the dialog, the collection's sharing.
 
 ### Added
 - Lumen's `synthesize` grounds on Sage's new `retrieve` tool (op.retrieve) through Crystal, under the asker's own grants. Its corpus leg was dark in every deployment: no host ever wired the retrieval reach.
-- Iris's `call_mcp_server` reaches an MCP server a person added: the card is read as the caller, only an HTTP endpoint is reached, through the egress guard (now with a guarded POST that follows no redirect), and the caller's credential is never sent; a server that needs one names a secret.
-- Timers: a Timer card (Lumen) runs an artifact's operation — a workflow, an operator — every N minutes, daily, or once, and records each run. The owner arms it from the card, which issues the grant key it acts on over the timer's workspace; disarming revokes the key. Lumen keeps armed keys sealed with the node's chorus key (`LUMEN_TIMERS_DIR`). `schedule_action` creates a Timer card instead of refusing.
-- An LLM connection card can be invoked: Lumen's `invoke_connection` reads the card on the caller's grant and has its key released for the one call through Mantle's `use` route, sealed to Lumen's own key and opened only at the call (the caller needs `invoke` on the card and the key, not `read`), sends the conversation to the model it names (Anthropic, OpenAI or Mistral) through the egress guard, and returns the reply. A card whose endpoint is not the provider's own address is refused, because the request carries the key. A platform connection is an ordinary card and key the platform grants; there is no separate resolution mode.
-- Iris uses an authorizer's secrets, and a person's MCP server's secret, only as released for that card and sealed to Iris's own key (`agience_chorus._secrets`); it read them in plaintext on the caller's `read`. Lumen and Iris each sign their delegation exchange with their own key, so the secret is released to a proven persona.
+- Iris's `call_mcp_server` reaches an MCP server a person added: the artifact is read as the caller, only an HTTP endpoint is reached, through the egress guard (now with a guarded POST that follows no redirect), and the caller's credential is never sent; a server that needs one names a secret.
+- Timers: a Timer artifact (Lumen) runs an artifact's operation — a workflow, an operator — every N minutes, daily, or once, and records each run. The owner arms it from the artifact, which issues the grant key it acts on over the timer's workspace; disarming revokes the key. Lumen keeps armed keys sealed with the node's chorus key (`LUMEN_TIMERS_DIR`). `schedule_action` creates a Timer artifact instead of refusing.
+- An LLM connection artifact can be invoked: Lumen's `invoke_connection` reads the artifact on the caller's grant and has its key released for the one call through Mantle's `use` route, sealed to Lumen's own key and opened only at the call (the caller needs `invoke` on the artifact and the key, not `read`), sends the conversation to the model it names (Anthropic, OpenAI or Mistral) through the egress guard, and returns the reply. An artifact whose endpoint is not the provider's own address is refused, because the request carries the key. A platform connection is an ordinary artifact and key the platform grants; there is no separate resolution mode.
+- Iris uses an authorizer's secrets, and a person's MCP server's secret, only as released for that artifact and sealed to Iris's own key (`agience_chorus._secrets`); it read them in plaintext on the caller's `read`. Lumen and Iris each sign their delegation exchange with their own key, so the secret is released to a proven persona.
 - A workflow's Runs collection is made by the person building or scheduling it (saving it in the builder, `prepare_runs`, `schedule_action`), and a timer scheduled on it records there: a timer's key creates nothing top-level, so a workflow scheduled before its first run recorded its runs in the workspace.
-- Every workflow run is a Run card (`vnd.agience.run+json`, with its view) in the workflow's Runs collection, made on its first run: status, and each step's status, output and error. A step's inputs can take what an earlier step returned (`$.previous`, `$.steps.<name>`, and a field inside either); the builder offers that as a choice on each input, lists the recent runs, and has a schedule record into the Runs collection. A step could take only the values fixed when it was built, and nothing showed what a run had done.
-- The Transform type is called "Workflow" in the app, which is what a person looks for in New card.
-- A workflow is built in its card. The Transform view is a builder: start from a recipe (reconcile accounts, answer from my notes, raise an Inbox item), pick a tool from any persona you can use, fill the form made from its own inputs, add steps in order, Run now (the tool's own answer, unwrapped), and create a Timer with failures to your Inbox. Lumen's `workflow_catalog` and `add_workflow_step` serve it. The view was read-only and pointed to a palette mounted nowhere.
+- Every workflow run is a Run artifact (`vnd.agience.run+json`, with its view) in the workflow's Runs collection, made on its first run: status, and each step's status, output and error. A step's inputs can take what an earlier step returned (`$.previous`, `$.steps.<name>`, and a field inside either); the builder offers that as a choice on each input, lists the recent runs, and has a schedule record into the Runs collection. A step could take only the values fixed when it was built, and nothing showed what a run had done.
+- The Transform type is called "Workflow" in the app, which is what a person looks for in New artifact.
+- A workflow is built in its artifact. The Transform view is a builder: start from a recipe (reconcile accounts, answer from my notes, raise an Inbox item), pick a tool from any persona you can use, fill the form made from its own inputs, add steps in order, Run now (the tool's own answer, unwrapped), and create a Timer with failures to your Inbox. Lumen's `workflow_catalog` and `add_workflow_step` serve it. The view was read-only and pointed to a palette mounted nowhere.
 - Lumen's `reconcile`: several accounts of one event compared by the facts they state (`Label: value`); writes what all agree on, where they differ (each version with its accounts and evidence) and what only one states, and raises each difference as an Inbox item. No account is changed.
-- Inbox items: an Inbox item card (Lumen, `vnd.agience.inbox-item+json`) holds what needs a person — why, what it came from, and optionally an action — and moves new → triaged → resolved, each move recorded with who made it. `raise_item` places one on the caller's own credential; `set_item_state` moves it; `approve_item` runs its action on the approver's credential, records what it returned, and resolves it (an action that fails leaves it open). A Timer with `inbox_to` raises a failed run there, carrying the routine as its action so approving reruns it; arming a timer issues its key over that place too.
-- A card's window has a History panel: what was added to and removed from what the card holds (its commits), for anyone who can read it, and its access log — who reached it (a person, a key, or a persona or client acting for a person), what they did, allowed or denied — for those who administer it.
+- Inbox items: an Inbox item artifact (Lumen, `vnd.agience.inbox-item+json`) holds what needs a person — why, what it came from, and optionally an action — and moves new → triaged → resolved, each move recorded with who made it. `raise_item` places one on the caller's own credential; `set_item_state` moves it; `approve_item` runs its action on the approver's credential, records what it returned, and resolves it (an action that fails leaves it open). A Timer with `inbox_to` raises a failed run there, carrying the routine as its action so approving reruns it; arming a timer issues its key over that place too.
+- An artifact's window has a History panel: what was added to and removed from what the artifact holds (its commits), for anyone who can read it, and its access log — who reached it (a person, a key, or a persona or client acting for a person), what they did, allowed or denied — for those who administer it.
 - Sage declares the `text/x-wordnet` type once: its describer (`offer_template`, `field_source`) and its `offer`, which names a synset's lemmas as its names so Mantle indexes them.
 - `sage.offer.declared_types()` and `declared_describer(ct)` read the types the personas declare in `<persona>/ui/<top>/<sub>/type.json`. Retrieval renders a hit with its type's declared describer, and reads a `type.<ct>` store row only for a type no type.json declares.
 
@@ -488,11 +501,11 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ## [0.2.3] - 2026-10-12
 
 ### Changed
-- An archived artifact opens read-only in the web app: its window offers no edit mode and no title or context editing, says it is archived, and has a Restore button; the side preview offers no Edit. The workspace store refuses any edit to an archived artifact other than restoring it, with a notice. Mantle answers such an edit with 404, and the card used to vanish with the edit lost.
-- Archiving a card says so, with an Undo that restores it: an archived card leaves the workspace's listing.
+- An archived artifact opens read-only in the web app: its window offers no edit mode and no title or context editing, says it is archived, and has a Restore button; the side preview offers no Edit. The workspace store refuses any edit to an archived artifact other than restoring it, with a notice. Mantle answers such an edit with 404, and the artifact used to vanish with the edit lost.
+- Archiving an artifact says so, with an Undo that restores it: an archived artifact leaves the workspace's listing.
 - A failed save shows an error instead of silently reloading the workspace.
 - Signing out as a service provider replaces the app with a "Signing out…" screen while the page goes to the IdP, so the workspace no longer shows in between.
-- The open workspace's create button is labelled "New card", where it was an unlabelled "+" beside the tab bar's "+" for a new workspace.
+- The open workspace's create button is labelled "New artifact", where it was an unlabelled "+" beside the tab bar's "+" for a new workspace.
 
 ## [0.2.2] - 2026-10-11
 

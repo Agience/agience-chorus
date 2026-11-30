@@ -12,6 +12,12 @@ describe('the footer', () => {
       .toBe('https://github.com/Agience/agience-chorus/commit/6da03e5')
   })
 
+  it('a candidate shows its name as plain text, not a link', () => {
+    const { container } = render(<FooterLabel release="202611.24.1-rc.1" sha="7b6b478" />)
+    expect(container.textContent).toBe('202611.24.1-rc.1 · 7b6b478')
+    expect(screen.queryByRole('link', { name: '202611.24.1-rc.1' })).toBeNull()
+  })
+
   it('a build that is not a release shows dev and its commit', () => {
     const { container } = render(<FooterLabel release="" sha="abc1234" />)
     expect(container.textContent).toBe('dev · abc1234')

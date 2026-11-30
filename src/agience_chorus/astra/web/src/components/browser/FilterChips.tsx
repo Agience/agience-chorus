@@ -91,7 +91,7 @@ export default function FilterChips({
       <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap min-w-0 scrollbar-thin">
         {/* State Filters */}
         <div className="flex items-center gap-1.5">
-          <span className="text-xs font-medium text-gray-500 mr-1">State:</span>
+          <span className="text-xs font-medium text-gray-500 mr-1">Show:</span>
           {states.map(state => (
             <button
               key={state.key}

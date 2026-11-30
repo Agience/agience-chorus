@@ -17,7 +17,7 @@
     "stream.language_code": "string — AWS Transcribe language code (default: en-US)"
   },
   "ui": {
-    "label": "Stream Source",
+    "label": "Stream source",
     "icon": "radio",
     "color": "#ef4444",
     "badge_class": "bg-red-100 text-red-800",

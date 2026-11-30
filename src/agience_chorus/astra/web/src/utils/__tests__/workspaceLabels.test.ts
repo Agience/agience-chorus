@@ -27,6 +27,11 @@ describe('workspaceLabels: same-name workspaces can be told apart', () => {
       .toMatch(/2025/);
   });
 
+  it('labels the Inbox "Inbox" even where another workspace shares its name', () => {
+    expect(workspaceLabel({ id: 'i', name: 'Inbox', inbox: true, created_time: '2026-11-21T23:13:00', label_at: 'minute' }, NOW))
+      .toBe('Inbox');
+  });
+
   it('adds the number Mantle gives', () => {
     expect(workspaceLabel({ id: 'y', name: 'Draft', label_n: 2 }, NOW)).toBe('Draft (2)');
   });

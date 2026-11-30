@@ -155,11 +155,16 @@ export function formatShortcutCombo(combo: ShortcutCombo): string[] {
       case 'spacebar':
         formatted.push('Space');
         break;
+      case 'escape':
+      case 'esc':
+        formatted.push('Esc');
+        break;
       default: {
         if (part.length === 1) {
           formatted.push(part.toUpperCase());
         } else {
-          formatted.push(part.replace(/-/g, ' '));
+          const words = part.replace(/-/g, ' ');
+          formatted.push(words.charAt(0).toUpperCase() + words.slice(1));
         }
         break;
       }

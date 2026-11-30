@@ -69,6 +69,15 @@ class MockResponse:
         return self._json
 
 
+def _jwt(claims: dict) -> str:
+    """An unsigned token carrying `claims`: Sage reads claims the middleware has verified."""
+    import base64
+
+    def part(d):
+        return base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+    return f"{part({'alg': 'none'})}.{part(claims)}.sig"
+
+
 def _client(handler):
     class _MockClient:
         async def get(self, url, **kw):
@@ -205,6 +214,56 @@ class TestAsk:
         assert result["citations"] == ["note-1", "note-2"]
         assert "says hello" in result["answer"] and "Smoke note" in result["answer"]
         assert "Acceptance" not in result["answer"]
+
+    @pytest.mark.asyncio
+    async def test_a_narrowed_delegation_with_no_job_grant_asks_for_no_body(self):
+        """P0 730d98e9: on its narrowed delegation with no job grant, Sage asks for no member's
+        body (each such ask is a refused content key) and searches no corpus: it refuses."""
+        tok = _sage_server._auth.request_user_token.set(_jwt({"narrowed": True}))
+        calls = []
+
+        def handler(method, url, **kw):
+            calls.append(url)
+            return MockResponse({}, 404)
+
+        try:
+            with patch("httpx.AsyncClient", return_value=_client(handler)), \
+                 patch.object(_sage_server._op_retrieve, "retrieve", return_value=[]) as run:
+                result = json.loads(await ask(question="q", artifact_ids=["ws-1"]))
+        finally:
+            _sage_server._auth.request_user_token.reset(tok)
+        assert calls == [] and not run.called
+        assert result["answer"] is None
+        assert any("outside this run's job grant" in f for f in result["refusal"]["findings"])
+
+    @pytest.mark.asyncio
+    async def test_a_narrowed_delegation_answers_from_what_its_job_grant_reaches(self):
+        """With a job grant listing the collection, Sage opens the collection and what it holds,
+        and nothing else."""
+        docs = {
+            "coll-1": {"id": "coll-1", "content_type": "application/vnd.agience.collection+json",
+                       "content": "", "context": {"title": "Acceptance"}},
+            "note-1": {"id": "note-1", "content_type": "text/markdown",
+                       "content": "the smoke note says hello", "context": {"title": "Smoke note"}},
+        }
+        calls = []
+
+        def handler(method, url, **kw):
+            calls.append(url)
+            if url.endswith("/coll-1/children"):
+                return MockResponse({"items": [{"id": "note-1"}], "has_more": False})
+            return MockResponse(docs[url.rsplit("/", 1)[-1]])
+
+        tok = _sage_server._auth.request_user_token.set(
+            _jwt({"narrowed": True, "job_reach": ["coll-1"]}))
+        try:
+            with patch("httpx.AsyncClient", return_value=_client(handler)), \
+                 patch.object(_sage_server._op_retrieve, "retrieve", return_value=[]) as run:
+                result = json.loads(await ask(question="q", artifact_ids=["coll-1", "other-1"]))
+        finally:
+            _sage_server._auth.request_user_token.reset(tok)
+        assert result["citations"] == ["note-1"] and not run.called
+        assert not any("other-1" in u for u in calls)
 
     @pytest.mark.asyncio
     async def test_a_question_is_required(self, delegated):

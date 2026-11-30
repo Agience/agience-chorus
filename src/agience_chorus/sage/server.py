@@ -110,6 +110,30 @@ def _delegation_token() -> str:
     return _auth.request_user_token.get("")
 
 
+def _job_reach() -> Optional[frozenset]:
+    """What this request's delegation may open, when Origin narrowed it: the ids its job grant
+    lists (`job_reach`), and through them what they hold. None for a delegation that is not
+    narrowed, which opens what its person may read.
+
+    A narrowed delegation opens no person's content key outside its job grant (John, 2026-11-10),
+    so Sage asks for no body it may not open. The claims are read from the token the middleware
+    has already verified; Mantle still decides every read.
+    """
+    token = _delegation_token()
+    parts = token.split(".") if token else []
+    if len(parts) != 3:
+        return None
+    try:
+        import base64
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(claims, dict) or claims.get("narrowed") is not True:
+        return None
+    reach = claims.get("job_reach")
+    return frozenset(str(i) for i in reach) if isinstance(reach, list) else frozenset()
+
+
 def create_server_app():
     """Return the Sage ASGI app with verified middleware and startup hooks."""
     return _auth.create_app(mcp)
@@ -758,6 +782,8 @@ async def ask(
     evidence: list[dict] = []
     search_id: Optional[str] = None
     token = _delegation_token()
+    reach = _job_reach()
+    held_ids: set[str] = set()
 
     # Explicit grounding cards — caller-supplied ids ⇒ caller's delegation only.
     if artifact_ids:
@@ -773,6 +799,10 @@ async def ask(
                     if aid in seen_ids:
                         continue
                     seen_ids.add(aid)
+                    if reach is not None and aid not in reach and aid not in held_ids:
+                        # A narrowed delegation answers from what its job grant reaches.
+                        findings.append(f"card {aid}: outside this run's job grant, not opened")
+                        continue
                     art = await _fetch_artifact_json(client, headers, aid, workspace_id)
                     if art is None:
                         findings.append(f"card {aid}: not fetchable under the caller's grants")
@@ -785,6 +815,7 @@ async def ask(
                         held = await _members(client, headers, aid)
                         if not held:
                             findings.append(f"collection {aid}: holds nothing the caller may read")
+                        held_ids.update(held)
                         queue.extend(held)
                         continue
                     ctx = art.get("context") or {}
@@ -799,8 +830,11 @@ async def ask(
                         "content": art.get("content") or "",
                     })
 
-    # Corpus grounding via op.retrieve.
-    if token:
+    # Corpus grounding via op.retrieve. A narrowed delegation searches no corpus: what it may
+    # open is its job grant's items, given above.
+    if token and reach is not None:
+        findings.append("op.retrieve skipped: a narrowed delegation answers from its job grant only")
+    elif token:
         if not search_id:
             async with httpx.AsyncClient() as client:
                 search_id = await _platform_search_id(client, {"Authorization": _op_retrieve._bearer(token)})

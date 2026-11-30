@@ -14,5 +14,5 @@ Declared placeholders (registered, raise `NotImplementedError`):
 
 | Tool | Description |
 |---|---|
-| `schedule_action` | Schedule a deferred action for future execution. Creates a task card that will be executed at the specified time or interval |
+| `schedule_action` | Schedule a deferred action for future execution. Creates a task artifact that will be executed at the specified time or interval |
 | `evaluate_output` | Evaluate the quality and accuracy of generated output. Scores content against criteria like relevance, completeness, coherence, and factual accuracy |

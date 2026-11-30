@@ -5,7 +5,6 @@ import { get, getList, LIST_PAGE, post, postList, patch, del } from './api';
 import { WORKSPACE_CONTENT_TYPE } from '@/utils/content-type';
 import { subscribeEvents, type BusEvent } from './events';
 import { completeFromFeed } from './feedArtifact';
-import { withMarks } from './marks';
 import { namedCreate, updateArtifact } from './artifacts';
 import {
   WorkspaceResponse,
@@ -15,13 +14,58 @@ import {
 import { ArtifactResponse, ArtifactCreate, ArtifactUpdate } from './types/artifact';
 import { stringifyArtifactContext } from '@/utils/artifactContext';
 
-// list all workspaces accessible to the caller, oldest first. Crystal marks what the workspace
-// type keeps (`inbox`, each person's first workspace) and takes the ops it refuses out of
-// `allowed_actions`. Each `name` is the title Mantle shows it by.
+// list all workspaces accessible to the caller, oldest first, from Mantle. Each `name` is the
+// title Mantle shows it by. The list takes no Crystal call, so a slow or refused Crystal never
+// holds back the tabs or their names (BUG-119); what Crystal adds comes from `workspaceMarks`.
 export async function listWorkspaces(): Promise<WorkspaceResponse[]> {
-  return withMarks(
-    getList<WorkspaceResponse>('/types/visible?content_type=' + encodeURIComponent('application/vnd.agience.workspace+json')),
-    WORKSPACE_CONTENT_TYPE);
+  return getList<WorkspaceResponse>(
+    '/artifacts/visible?content_type=' + encodeURIComponent(WORKSPACE_CONTENT_TYPE));
+}
+
+/** What Crystal adds to a listed workspace: `inbox` on the one the workspace type keeps (each
+ *  person's first workspace), with the ops it refuses taken out of its `allowed_actions`, and the
+ *  `label_at` / `label_n` that tell apart workspaces listed under the same name. */
+export type WorkspaceMark = Pick<WorkspaceResponse, 'inbox' | 'allowed_actions' | 'label_at' | 'label_n'>;
+export type WorkspaceMarks = Record<string, WorkspaceMark>;
+
+/** How long the marks are waited for before the list is used without them. A first-time user with
+ *  no last tab has nothing selected until then, so this bounds how late the selection lands. */
+export const MARKS_WAIT_MS = 1500;
+
+let marksInFlight: Promise<WorkspaceMarks> | null = null;
+
+/** The marks Crystal lays over the workspace list, by id. One read at a time: a call made while
+ *  one is in flight shares it, so callers never stack requests to Crystal. Its two calls are made
+ *  one after the other, so the second reuses the delegation issued for the first. */
+export function workspaceMarks(): Promise<WorkspaceMarks> {
+  if (!marksInFlight) {
+    marksInFlight = (async () => {
+      const ct = encodeURIComponent(WORKSPACE_CONTENT_TYPE);
+      const byId: WorkspaceMarks = {};
+      for (const row of await getList<WorkspaceResponse>(`/types/visible?content_type=${ct}`)) {
+        if (row.inbox) byId[String(row.id)] = { inbox: true, allowed_actions: row.allowed_actions };
+      }
+      // The labels only tell apart names listed twice: without them the Inbox mark still holds.
+      const body = await get<{ marks?: Record<string, WorkspaceMark> }>(`/marks?content_type=${ct}`)
+        .catch((err) => { console.warn('marks unavailable; names are listed without them', err); return null; });
+      for (const [id, mark] of Object.entries(body?.marks ?? {})) {
+        byId[id] = { ...byId[id], label_at: mark.label_at, label_n: mark.label_n };
+      }
+      return byId;
+    })().finally(() => { marksInFlight = null; });
+  }
+  return marksInFlight;
+}
+
+/** `list` with `marks` laid over it by id. Fields are added, never removed; no entry is dropped
+ *  or moved. */
+export function withWorkspaceMarks(list: WorkspaceResponse[], marks: WorkspaceMarks): WorkspaceResponse[] {
+  return list.map((row) => {
+    const mark = marks[String(row.id)];
+    if (!mark) return row;
+    const added = Object.fromEntries(Object.entries(mark).filter(([, v]) => v !== undefined));
+    return { ...row, ...added };
+  });
 }
 
 // get one workspace

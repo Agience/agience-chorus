@@ -53,7 +53,24 @@ def test_a_server_tool_step_runs_through_op_mcp_call(monkeypatch):
     monkeypatch.setattr(server, "call_mcp_server", call)
     out = asyncio.run(server.use_server_tool("srv-1", "echo", {"text": "hi"}))
     assert made == ["srv-1"]
-    assert json.loads(out)["result"]["content"][0]["text"] == "hi"
+    assert json.loads(out)["content"][0]["text"] == "hi"
+
+
+def test_a_server_tool_answers_the_tool_s_result_not_the_envelope(monkeypatch):
+    """B-1671: the step's output is the tool's result, so the run reads "pilot", not the
+    {"result": ...} envelope's fields; a tool's isError reaches the step."""
+    async def call(server_id, method, params=None):
+        return json.dumps({"result": {"content": [{"type": "text", "text": "pilot"}],
+                                      "structuredContent": {"result": "pilot"}, "isError": False}})
+    monkeypatch.setattr(server, "call_mcp_server", call)
+    out = json.loads(asyncio.run(server.use_server_tool("srv-1", "echo", {"text": "pilot"})))
+    assert out == {"content": [{"type": "text", "text": "pilot"}],
+                   "structuredContent": {"result": "pilot"}, "isError": False}
+
+    async def failed(server_id, method, params=None):
+        return json.dumps({"result": {"content": [{"type": "text", "text": "no such tool"}], "isError": True}})
+    monkeypatch.setattr(server, "call_mcp_server", failed)
+    assert json.loads(asyncio.run(server.use_server_tool("srv-1", "nope")))["isError"] is True
 
 
 def test_a_refused_server_tool_answers_the_refusal(monkeypatch):

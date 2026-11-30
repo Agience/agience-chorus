@@ -108,7 +108,7 @@ export default function CommandPalette({
         setOpen((current) => !current);
       },
       options: {
-        description: 'Search workspaces, collections, and quick actions',
+        description: 'Search workspaces, collections and quick actions',
         allowInInputs: true,
         order: 5,
       },

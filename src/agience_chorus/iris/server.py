@@ -1314,7 +1314,8 @@ def _server_endpoint(context: dict) -> str:
 async def use_server_tool(server_artifact_id: str, tool: str, arguments: Optional[dict] = None) -> str:
     """Runs through `op.mcp.call`: the tekton's handler takes the need `{name, arguments}` and calls
     the server through `call_mcp_server`, so the guarded `tools/call` is the one code path. The
-    answer is `call_mcp_server`'s own."""
+    answer is the tool's own result (content, structuredContent, isError), so a workflow step reads
+    the tool's output and its isError; a refusal is `call_mcp_server`'s error as it gave it."""
     from agience_chorus.iris.comms.mcp_tekton import mcp_handler
 
     answers: list = []
@@ -1329,7 +1330,11 @@ async def use_server_tool(server_artifact_id: str, tool: str, arguments: Optiona
     handler = mcp_handler(call_tool, server_id=server_artifact_id)
     evidence = await asyncio.to_thread(handler, {"name": tool, "arguments": arguments or {}})
     if answers:
-        return answers[-1]
+        try:
+            result = (json.loads(answers[-1]) or {}).get("result")
+        except (TypeError, ValueError, AttributeError):
+            result = None
+        return json.dumps(result) if isinstance(result, dict) else answers[-1]
     return json.dumps({"error": evidence.get("detail") or "no MCP server named", "status": 400})
 
 

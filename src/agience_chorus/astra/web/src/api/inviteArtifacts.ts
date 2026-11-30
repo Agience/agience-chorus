@@ -6,7 +6,7 @@
 // takes it.
 import { post } from './api'
 import { session } from './authority'
-import { listWorkspaces } from './workspaces'
+import { workspaceMarks } from './workspaces'
 
 export const INVITE_CONTENT_TYPE = 'application/vnd.agience.grant-invite+json'
 
@@ -25,12 +25,13 @@ export interface OfferedInvite {
 
 let inbox: Promise<string> | null = null
 
-/** The caller's Inbox workspace id, found once per page load. */
+/** The caller's Inbox workspace id, found once per page load. It waits for Crystal's marks, which
+ *  name the Inbox; the workspace list alone does not, so an invite is never filed without one. */
 export function myInboxId(): Promise<string> {
   if (!inbox) {
-    inbox = listWorkspaces()
-      .then((ws) => {
-        const id = ws.find((w) => w.inbox)?.id
+    inbox = workspaceMarks()
+      .then((marks) => {
+        const id = Object.keys(marks).find((k) => marks[k].inbox)
         if (!id) throw new Error('no Inbox listed')
         return id
       })

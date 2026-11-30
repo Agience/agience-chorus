@@ -31,9 +31,12 @@ vi.mock('@/api/authority', async (orig) => ({
   describeItem: ((await orig()) as { describeItem: unknown }).describeItem,
   describeGrantee: ((await orig()) as { describeGrantee: unknown }).describeGrantee,
   resendInviteAtOrigin: (...a: unknown[]) => resendAtOriginMock(...a),
-  // Origin's preview, which every make names and the owner confirms (review 15).
-  previewAtOrigin: async (id: string) => ({ resource_id: id, parents: [], grantees: [],
-                                            preview: 'D' }),
+  // Origin's preview, which every make names and the owner confirms (review 15). It answers a
+  // moment later, as a call to Origin does, so Confirm is disabled until it arrives.
+  previewAtOrigin: async (id: string) => {
+    await new Promise((r) => setTimeout(r, 50));
+    return { resource_id: id, parents: [], grantees: [], preview: 'D' };
+  },
 }));
 // FR-030: the dialog names the item from the store by its id.
 vi.mock('@/api/artifacts', () => ({
@@ -52,6 +55,14 @@ const MEMBER = { id: 'g-ann', grantee_type: 'user', grantee_id: 'ann-12345678', 
   state: 'active', can_read: true };
 const PENDING = { id: 'g-inv', grantee_type: 'invite', target_entity: 'bob@example.invalid',
   target_entity_type: 'email', state: 'active', can_read: true };
+
+// Confirm stays disabled until Origin's preview and the item have loaded; a click before then
+// does nothing, so the owner (and the test) presses it once it is enabled.
+async function pressConfirm(name: string) {
+  const button = (await screen.findByText(name)).closest('button') as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+}
 
 function renderDialog() {
   // The item open in the route is the one shared (review 14).
@@ -96,7 +107,7 @@ describe('ShareDialog — who has access, and whether an invite went', () => {
     fireEvent.change(screen.getByPlaceholderText('name@example.com'), { target: { value: 'cy@example.invalid' } });
     await waitFor(() => expect(screen.getByText('Send invite').closest('button')?.disabled).toBe(false));
     fireEvent.click(screen.getByText('Send invite'));
-    fireEvent.click(await screen.findByText('Confirm and send'));
+    await pressConfirm('Confirm and send');
     await waitFor(() => expect(screen.getByTestId('invite-sent')).toBeTruthy());
     expect(createGrantMock).toHaveBeenCalledWith('ws-1', expect.objectContaining({
       grantee_type: 'invite', target_entity: 'cy@example.invalid', target_entity_type: 'email',
@@ -116,7 +127,7 @@ describe('ShareDialog — who has access, and whether an invite went', () => {
     await waitFor(() => expect(screen.getByText('Resend')).toBeTruthy());
     fireEvent.click(screen.getByText('Resend'));
     expect(resendAtOriginMock).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByText('Confirm and resend'));
+    await pressConfirm('Confirm and resend');
     await waitFor(() => expect(resendAtOriginMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'g-inv' }), 'bob@example.invalid', 'D'));
     expect(asked).not.toHaveBeenCalled();
