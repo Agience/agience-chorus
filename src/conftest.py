@@ -48,40 +48,17 @@ _os.environ.setdefault("EMBER_NODE_ID", "chorus-test")
 # the payloads are. They use ember's `_FakeStore` — a double for mantle's store, ~160 lines with
 # `_FakeArtifacts` and `_FakeGraph` behind it.
 #
-# Reached rather than copied. A second copy of a double that models another repository's API is a
-# copy that drifts, and the drift is silent: the stale side keeps passing against a store shape that
-# no longer exists. There is one copy, in ember, and this puts it on the path.
-#
-# Found by climbing to the workspace, the same way everything else here locates a sibling. Absent an
-# ember checkout the path is simply not added, and the tests that need it fail to import — which is
-# the honest signal, since without ember there is no runner to test through.
+# Chorus carries its own copy, `src/tests/_doubles/_fakes.py`, so a chorus checkout collects and runs
+# with no sibling repository beside it. The copy is ember's `tests/_fakes.py` byte for byte:
+# `src/tests/test_the_doubles_match_ember.py` fails whenever an ember checkout is in reach and the
+# two differ, so a change to the doubles is made in ember and copied here. Every run, lone or in a
+# workspace, imports this one file.
 import sys as _sys
 
-# TWO layouts are real. In a developer workspace the repos are siblings, so climbing the parents
-# reaches `agience-ember`. In CI they are not: `actions/checkout` cannot write above the workspace,
-# so it puts them under `<repo>/.siblings/`, which is a CHILD of a parent and no climb ever visits
-# it. Both are probed at each level, or the CI run adds nothing and the tests that need the doubles
-# skip — green, having compared nothing, which is the one outcome worth guarding against here.
-_probe = _Path(__file__).resolve()
-for _up in _probe.parents:
-    for _cand in (_up / "agience-ember" / "tests", _up / ".siblings" / "agience-ember" / "tests"):
-        if _cand.is_dir():
-            if str(_cand) not in _sys.path:
-                _sys.path.append(str(_cand))   # append: chorus's own helpers win on a name clash
-            # Published for SUBPROCESSES. `sage/tests/_recognition_probe.py` runs in its own
-            # interpreter — it must, because it blocks `ember` at the meta-path for the requester
-            # while the provider needs it — and a child inherits the environment, never the
-            # parent's runtime `sys.path`. It used to derive this from `ember.__file__` by walking
-            # up three directories, which is the repo root for an EDITABLE install and
-            # `lib/python3.12` for a regular one; CI installs ember regularly, so it found nothing.
-            # This process already resolved the real directory, so it says where rather than
-            # letting each child re-derive it from a layout assumption.
-            _os.environ.setdefault("AGIENCE_EMBER_TESTS", str(_cand))
-            break
-    else:
-        continue
-    break
-del _os, _Path, _sys, _probe
+_doubles = str(_Path(__file__).resolve().parent / "tests" / "_doubles")
+if _doubles not in _sys.path:
+    _sys.path.append(_doubles)   # append: chorus's own helpers win on a name clash
+del _os, _Path, _sys, _doubles
 
 
 

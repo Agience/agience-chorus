@@ -5,6 +5,17 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-02
+
+### Changed
+- Lumen's synthesis labels each cited pair whether it lies inside or outside the cone, and a collection that no source cites joins no pair.
+- The web app's dev server serves `/config.js` from `AGIENCE_DEV_CONFIG_JS` when it is set.
+
+### Fixed
+- A timer names an untitled target the way the person reads it, and takes the target's title from the person's context.
+- Confirming an invite waits for Origin's preview before it sends.
+- A collection view saves the members it holds when it saves.
+
 ## [0.5.4] - 2026-11-29
 
 ### Added

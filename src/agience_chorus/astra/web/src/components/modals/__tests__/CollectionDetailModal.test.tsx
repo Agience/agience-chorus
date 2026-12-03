@@ -5,6 +5,10 @@ import CollectionDetailModal from '../CollectionDetailModal';
 const listCollectionsMock = vi.fn();
 const listGrantsMock = vi.fn();
 const createGrantMock = vi.fn();
+const previewMock = vi.fn();
+const PREVIEW = (id: string) => ({ resource_id: id, parents: ['root-9'],
+  grantees: [{ resource_id: id, grantee_id: 'ann-1', grantee_type: 'user', effect: 'allow',
+               actions: ['read'] }], preview: 'D' });
 
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({
@@ -38,9 +42,7 @@ vi.mock('@/api/authority', async (orig) => ({
   describeParent: ((await orig()) as { describeParent: unknown }).describeParent,
   describeItem: ((await orig()) as { describeItem: unknown }).describeItem,
   describeGrantee: ((await orig()) as { describeGrantee: unknown }).describeGrantee,
-  previewAtOrigin: async (id: string) => ({ resource_id: id, parents: ['root-9'],
-    grantees: [{ resource_id: id, grantee_id: 'ann-1', grantee_type: 'user', effect: 'allow',
-                 actions: ['read'] }], preview: 'D' }),
+  previewAtOrigin: (...args: unknown[]) => previewMock(...args),
 }));
 
 vi.mock('sonner', () => ({
@@ -66,6 +68,7 @@ describe('CollectionDetailModal', () => {
       },
     ]);
     listGrantsMock.mockResolvedValue([]);
+    previewMock.mockImplementation(async (id: string) => PREVIEW(id));
   });
 
   // 2026-10-22 (John): commits are not part of the model; each change is a new version of its root.
@@ -100,12 +103,29 @@ describe('CollectionDetailModal', () => {
     const address = await screen.findByPlaceholderText(/email/i);
     fireEvent.change(address, { target: { value: 'carol@x.test' } });
     fireEvent.click(screen.getByRole('button', { name: /^send invite$/i }));
-    // Confirm opens once Origin's preview is shown; there is nothing to confirm before it.
     await screen.findByTestId('grant-invite-preview');
     fireEvent.click(screen.getByRole('button', { name: /^confirm and send$/i }));
     await waitFor(() => expect(createGrantMock).toHaveBeenCalled());
     expect(createGrantMock.mock.calls[0][1]).toMatchObject({
       grantee_type: 'invite', target_entity: 'carol@x.test', target_entity_type: 'email' });
+  });
+
+  it("holds Confirm and send until Origin's preview arrives, then sends on one click", async () => {
+    let release: (v: unknown) => void = () => {};
+    previewMock.mockImplementation((id: string) => new Promise((r) => { release = () => r(PREVIEW(id)); }));
+    createGrantMock.mockResolvedValue({ id: 'inv-2', grantee_type: 'invite',
+                                        target_entity: 'carol@x.test', can_read: true });
+    render(<CollectionDetailModal open onClose={vi.fn()} />);
+    await waitFor(() => expect(listGrantsMock).toHaveBeenCalledWith('col-1'));
+    fireEvent.click(screen.getByRole('button', { name: /invite/i }));
+    fireEvent.change(await screen.findByPlaceholderText(/email/i), { target: { value: 'carol@x.test' } });
+    fireEvent.click(screen.getByRole('button', { name: /^send invite$/i }));
+    const confirm = await screen.findByRole('button', { name: /^confirm and send$/i });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    release(null);
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(createGrantMock).toHaveBeenCalledTimes(1));
   });
 
   // Review 14: the owner confirms the item by the name and id they see, that name goes to Origin,

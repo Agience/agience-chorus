@@ -170,6 +170,35 @@ class TestSynthesizeGrounded:
         assert "alpha content" in result["answer"]
 
     @pytest.mark.asyncio
+    async def test_pairs_are_labelled_and_ranks_unchanged(self, delegated):
+        """Each cited pair carries inside (a recorded root, or a cited collection, joins them) or
+        outside; the citations keep the retrieval order. Every hit names the workspace `ws`, which
+        is not cited and joins nothing."""
+        hits = [
+            {"id": "v1", "root_id": "doc", "collection_id": "ws", "title": "Plan v1", "content": "a", "score": 4.0},
+            {"id": "note", "collection_id": "folder", "title": "Note", "content": "b", "score": 3.0},
+            {"id": "v2", "root_id": "doc", "collection_id": "ws", "title": "Plan v2", "content": "c", "score": 2.0},
+            {"id": "memo", "collection_id": "folder", "title": "Memo", "content": "d", "score": 1.5},
+            {"id": "folder", "collection_id": "ws", "title": "Folder", "content": "f", "score": 1.2},
+            {"id": "lone", "collection_id": "ws", "title": "Lone", "content": "e", "score": 1.0},
+        ]
+        with _retrieval_reach(hits):
+            result = json.loads(await synthesize(input="plan?"))
+        assert result["citations"] == ["v1", "note", "v2", "memo", "folder", "lone"]
+        labels = {(p["a"], p["b"]): p["label"] for p in result["pairs"]}
+        hand = {("v1", "v2"): "inside", ("note", "memo"): "inside",
+                ("note", "folder"): "inside", ("memo", "folder"): "inside"}
+        for i, a in enumerate(result["citations"]):
+            for b in result["citations"][i + 1:]:
+                assert labels[(a, b)] == hand.get((a, b), "outside"), (a, b)
+
+    @pytest.mark.asyncio
+    async def test_a_refusal_has_no_pairs(self, delegated):
+        with _retrieval_reach([]):
+            result = json.loads(await synthesize(input="nothing"))
+        assert result["pairs"] == []
+
+    @pytest.mark.asyncio
     async def test_cited_artifacts_fetched_under_delegation(self, delegated):
         """Explicit artifact_ids are fetched with the caller's delegation JWT."""
         seen_headers = {}

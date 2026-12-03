@@ -9,27 +9,18 @@ Ember cannot make this comparison; it has no payload. Chorus can, because the pa
 so the check lives here. It is the reason the stub is allowed to be a restatement rather than a
 subclass.
 
-If this fails, fix the stub in `agience-ember/tests/_fakes.py` — do not relax the assertion. A stub
-that has drifted from the real type makes every test using it a statement about something that does
-not exist.
+If this fails, fix the stub in `agience-ember/tests/_fakes.py` and copy that file to
+`src/tests/_doubles/_fakes.py` here — do not relax the assertion. A stub that has drifted from the
+real type makes every test using it a statement about something that does not exist.
 """
 
 from __future__ import annotations
 
 import dataclasses
 
-import pytest
-
 from ember.runtime.runner import answer as _answer_mod
 
-try:
-    from _fakes import _StubAnswer            # ember's copy, on the path via src/conftest.py
-except ImportError:                            # pragma: no cover
-    _StubAnswer = None
-
-pytestmark = pytest.mark.skipif(
-    _StubAnswer is None,
-    reason="no agience-ember checkout beside this repo — the stub it defines is what is compared")
+from _fakes import _StubAnswer     # chorus's copy of ember's doubles, on the path via src/conftest.py
 
 
 def _fields(cls) -> dict:

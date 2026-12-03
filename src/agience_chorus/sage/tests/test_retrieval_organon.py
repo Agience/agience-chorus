@@ -104,3 +104,14 @@ def test_a_search_the_caller_cannot_read_falls_back_to_the_plain_recall(monkeypa
     assert [h["id"] for h in hits] == ["common", "rare", "c2"]
     assert [b for verb, _, b in asked if verb == "post"] == [
         {"query_text": "plan trip", "size": 6, "highlight": True}]
+
+
+def test_evidence_carries_its_root_and_collection(monkeypatch):
+    """Lumen labels each cited pair from these two fields, so retrieval passes them on."""
+    monkeypatch.setattr(retrieval, "_recall", lambda *a, **k: {"hits": [
+        {"id": "a", "version_id": "a-v2", "root_id": "a", "collection_id": "f",
+         "title": "t", "content": "x"},
+        {"id": "b", "title": "u", "content": "y"}]})
+    hits = retrieval.retrieve("q", "tok", "http://mantle")
+    assert (hits[0]["id"], hits[0]["root_id"], hits[0]["collection_id"]) == ("a-v2", "a", "f")
+    assert "root_id" not in hits[1] and "collection_id" not in hits[1]

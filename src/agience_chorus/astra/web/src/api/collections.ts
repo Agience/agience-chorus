@@ -212,13 +212,44 @@ export interface ViewResult {
  *  member's sealed context opens only to the person, so the members go with the call and
  *  Crystal's rules read the fields they test (a Backlog item's state) from these. */
 export async function runView(containerId: string, choices: ViewChoices): Promise<ViewResult> {
+  return viewOf(containerId, choices, await readViewMembers(containerId));
+}
+
+/** A container's live and archived members, as the person reads them. */
+export interface ViewMembers { live: ArtifactResponse[]; archived: ArtifactResponse[] }
+
+export async function readViewMembers(containerId: string): Promise<ViewMembers> {
   const [live, archived] = await Promise.all([
     getList<ArtifactResponse>(`/artifacts/${encodeURIComponent(containerId)}/children`),
     getList<ArtifactResponse>(`/artifacts/${encodeURIComponent(containerId)}/children`,
       { params: { state: 'archived' } }),
   ]);
+  return { live, archived };
+}
+
+/** The container's view on members already read. */
+export function viewOf(containerId: string, choices: ViewChoices, members: ViewMembers): Promise<ViewResult> {
   return post<ViewResult>(`/artifacts/${encodeURIComponent(containerId)}/op/view`,
-    { ...choices, members: [...live, ...archived] });
+    { ...choices, members: [...members.live, ...members.archived] });
+}
+
+/** The members with one artifact's change merged in, or null when the change is not one the held
+ *  members can take: the artifact is not among them, or its state moved (archived or restored). */
+export function withChange(members: ViewMembers, change: { id: string; state?: string }): ViewMembers | null {
+  const id = String(change.id);
+  const merge = (list: ArtifactResponse[]) => list.map(m => (String(m.id) === id ? { ...m, ...change } as ArtifactResponse : m));
+  const held = [...members.live, ...members.archived].find(m => String(m.id) === id);
+  if (!held) return null;
+  if (change.state !== undefined && change.state !== held.state) return null;
+  return { live: merge(members.live), archived: merge(members.archived) };
+}
+
+/** The members with the live list's artifacts merged in by id, or null when the list holds a
+ *  different set of live members (one came or went), which only a new read can answer. */
+export function withLive(members: ViewMembers, list: { id?: string }[]): ViewMembers | null {
+  if (!sameKeys(members.live.map(m => String(m.id)), list.map(a => String(a.id)))) return null;
+  const byId = new Map(list.map(a => [String(a.id), a]));
+  return { live: members.live.map(m => ({ ...m, ...byId.get(String(m.id)) }) as ArtifactResponse), archived: members.archived };
 }
 
 export function getCollectionArtifact(_collectionId: string, rootId: string, _grantKey?: string): Promise<ArtifactResponse> {

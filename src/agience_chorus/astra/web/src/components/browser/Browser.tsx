@@ -23,9 +23,10 @@ import { addArtifactToCollection } from "../../api/collections";
 import { uploadWithProgress, withUploadProgress } from "../../utils/upload";
 import { mantleUrl } from "../../api/api";
 import type { ActiveSource } from "../../types/workspace";
-import { getCollectionArtifacts, runView, subscribeCollectionEvents, type ViewResult } from "../../api/collections";
+import { getCollectionArtifacts, subscribeCollectionEvents } from "../../api/collections";
+import { useContainerView } from "../../hooks/useContainerView";
 import { useConfirm } from "@/context/dialog/useConfirm";
-import { ARTIFACT_CHANGED_EVENT, CARD_CONFIRM, BULK_CONFIRM, BUTTON_LABELS, MEMBERSHIP_CHANGED_EVENT, SHORTCUTS, TRASH_RETENTION_DAYS, announceMembershipChange, changeOf, containerOf } from "@/constants/strings";
+import { CARD_CONFIRM, BULK_CONFIRM, BUTTON_LABELS, SHORTCUTS, TRASH_RETENTION_DAYS, announceMembershipChange } from "@/constants/strings";
 import { noun } from "@/product/copy";
 import { inboxWorkspaceId as inboxWorkspaceIdOf } from "@/utils/inbox";
 import { allows, type CardRemoveMode } from "@/utils/artifact-permissions";
@@ -309,7 +310,6 @@ export default function Browser({
     activeSource?.type === 'collection' ? activeSource.id
       : activeSource?.type === 'workspace' ? workspaceId
         : '';
-  const [view, setView] = useState<ViewResult | null>(null);
   const viewChoices = useMemo(() => ({
     apart: activeFilter === 'archived' && !activeStateFilters.has('archived')
       ? [...activeStateFilters, 'archived'] : [...activeStateFilters],
@@ -317,31 +317,7 @@ export default function Browser({
     hidden_kinds: [...hiddenContentTypeFilters],
     sort: sortBy,
   }), [activeFilter, activeStateFilters, activeContentTypeFilters, hiddenContentTypeFilters, sortBy]);
-  const viewRun = useRef(0);
-  const reloadView = useCallback(() => {
-    const run = ++viewRun.current;
-    if (!viewContainerId) { setView(null); return; }
-    runView(viewContainerId, viewChoices)
-      .then(v => { if (run === viewRun.current) setView(v); })
-      .catch(err => { console.error('Failed to run the view:', err); if (run === viewRun.current) setView(null); });
-  }, [viewContainerId, viewChoices]);
-  // Again on each change to the held members (a save, an archive, a new artifact) and whenever
-  // Mantle reports a membership or an artifact changing, a moment after the last of a burst.
-  useEffect(() => {
-    const t = setTimeout(reloadView, 120);
-    return () => clearTimeout(t);
-  }, [reloadView, sourceArtifacts]);
-  useEffect(() => {
-    if (!viewContainerId) return;
-    const onMembership = (e: Event) => { if (containerOf(e) === viewContainerId) reloadView(); };
-    const onChange = (e: Event) => { if (changeOf(e)) reloadView(); };
-    window.addEventListener(MEMBERSHIP_CHANGED_EVENT, onMembership);
-    window.addEventListener(ARTIFACT_CHANGED_EVENT, onChange);
-    return () => {
-      window.removeEventListener(MEMBERSHIP_CHANGED_EVENT, onMembership);
-      window.removeEventListener(ARTIFACT_CHANGED_EVENT, onChange);
-    };
-  }, [viewContainerId, reloadView]);
+  const { view, reload: reloadView } = useContainerView(viewContainerId, viewChoices, sourceArtifacts);
 
   const counts = useMemo(() => ({
     total: sourceArtifacts.length,

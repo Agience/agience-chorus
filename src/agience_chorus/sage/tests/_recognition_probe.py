@@ -98,21 +98,17 @@ def _emit(payload) -> None:
 
 # ── ember-present phases ───────────────────────────────────────────────────────────────────────────
 def _install_ontology() -> bool:
-    """Reuse ember's own offline WordNet fixture rather than writing a second one.
+    """Reuse ember's offline WordNet fixture rather than writing a second one.
 
-    It is located from `ember.__file__` rather than a relative path, because this file runs from a
-    subprocess whose cwd is not fixed, and a second copy of a 100-line extraction would duplicate a
-    fixture that already exists."""
-    import ember
-    # `AGIENCE_EMBER_TESTS` is set by chorus's `src/conftest.py`, which has already located the
-    # ember checkout. Preferred over deriving it here: walking three directories up from
-    # `ember.__file__` reaches the repository root only for an EDITABLE install. A regular install
-    # puts `ember/` in site-packages, where three up is `lib/python3.12` and holds no `tests/` —
-    # which is how CI installs it, and why this could not find `_fakes` there.
-    tests = os.environ.get("AGIENCE_EMBER_TESTS") or os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(ember.__file__))), "tests")
-    if tests not in sys.path:
-        sys.path.insert(0, tests)
+    The fixture is chorus's copy of ember's doubles, `src/tests/_doubles/_fakes.py`. It is located
+    from this file's own path, because this file runs in a subprocess whose cwd is not fixed and
+    which inherits no `sys.path` from the parent."""
+    # `sage/tests/` -> `sage/` -> `agience_chorus/` -> `src/`.
+    doubles = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+        "tests", "_doubles")
+    if doubles not in sys.path:
+        sys.path.insert(0, doubles)
     from _fakes import _install_offline_wordnet
     return bool(_install_offline_wordnet())
 

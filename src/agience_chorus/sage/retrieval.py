@@ -113,8 +113,12 @@ def retrieve(query: str, auth_token: Optional[str], mantle_url: str,
         title = (h.get("title") or h.get("description") or "").strip()
         if not content and not title:
             continue
-        out.append({"id": h.get("version_id") or h.get("id") or "",
-                    "title": title, "content": content, "score": h.get("score", 0.0)})
+        item = {"id": h.get("version_id") or h.get("id") or "",
+                "title": title, "content": content, "score": h.get("score", 0.0)}
+        for field in ("root_id", "collection_id"):
+            if h.get(field):
+                item[field] = h[field]
+        out.append(item)
     return out
 
 

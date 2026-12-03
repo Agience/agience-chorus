@@ -191,6 +191,7 @@ from agience_chorus.lumen import inbox as _inbox
 from agience_chorus.lumen import connection as _connection
 from agience_chorus.lumen import reconcile as _reconcile
 from agience_chorus.lumen import runs as _runs
+from agience_chorus.lumen import lineage as _lineage
 from agience_chorus._secrets import SecretUnavailable as _SecretUnavailable, use_secret as _use_secret
 register_types_manifest(mcp, "lumen", __file__)
 
@@ -253,7 +254,8 @@ async def _retrieve_on_sage(query: str, findings: list[str]) -> list[dict]:
     description=(
         "The evidence for a question: the artifacts that bear on it, retrieved on sage under "
         "the caller's grants and/or cited explicitly, returned as numbered extracts with their "
-        "ids — {answer, citations, refusal}. Writes nothing of its own: cited or refused, never "
+        "ids — {answer, citations, refusal, pairs}. Each pair of cited artifacts is labelled "
+        "inside (a recorded root or collection joins them) or outside (coincidence). Writes nothing of its own: cited or refused, never "
         "fabricated. No models; a written answer is an LLM connection's job."
     )
 )
@@ -306,11 +308,15 @@ async def synthesize(
                             ctx = json.loads(ctx)
                         except json.JSONDecodeError:
                             ctx = {}
-                    evidence.append({
+                    item = {
                         "id": art.get("id") or aid,
                         "title": ctx.get("title") or art.get("title") or "",
                         "content": art.get("content") or "",
-                    })
+                    }
+                    for field in _lineage.EDGE_FIELDS:
+                        if art.get(field):
+                            item[field] = art[field]
+                    evidence.append(item)
 
     # (b) corpus grounding: op.retrieve (mantle FTS) under the caller's grants.
     #     The organon requires the caller's own token — with none, the corpus
@@ -364,11 +370,14 @@ async def synthesize(
             )
             citations = cited
 
+    by_id = {str(e.get("id")): e for e in evidence}
     result: dict[str, Any] = {
         "answer": "\n\n".join(parts) if parts else None,
         "citations": citations,
         "refusal": None,
         "findings": findings,
+        # Each pair of cited artifacts, inside or outside the cone; the citation order stands.
+        "pairs": _lineage.pair_labels([by_id[c] for c in citations if c in by_id]),
     }
     if not parts:
         # A computed refusal: every leg that ran came back empty, and every

@@ -22,13 +22,12 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[1]
-#: The spec names its modules WORKSPACE-relative (`agience-chorus/src/...`), so the root they
-#: resolve against is named here rather than derived from a neighbouring path. It used to be spelled
-#: `BUNDLES.parent`, which was the workspace only while `BUNDLES` pointed at a sibling repository —
-#: when the payloads moved into this one that silently became `agience-chorus`, every module
-#: resolved to a path that does not exist, and the test reported all seventeen registrars as
-#: unbundled. An implied root is the thing that broke; this is the explicit one.
-WORKSPACE = SRC.parents[1]
+#: The spec names its modules workspace-relative (`agience-chorus/src/...`). A path under this
+#: repository's own name resolves against this checkout, whatever its folder is called; any other
+#: path names a sibling repository and resolves against the folder beside this one.
+REPO = SRC.parent
+REPO_NAME = "agience-chorus"
+WORKSPACE = REPO.parent
 BUNDLES = SRC / "agience_chorus" / "bundles"    # this repository's own payloads, inside the
 #                                                package so the wheel carries them
 SPEC = SRC / "agience_chorus" / "seraph" / "bundle_spec.json"   # ...and the declaration behind them
@@ -47,10 +46,14 @@ KNOWN_UNBUNDLED = {"agience_chorus/sage/recognition.py"}
 #: `sage/recognition.py` while the tektons sat directly under `src/`.
 
 
+def _resolve(rel: str) -> Path:
+    head, _, rest = rel.partition("/")
+    return ((REPO / rest) if head == REPO_NAME else (WORKSPACE / rel)).resolve()
+
+
 def _spec_modules() -> set:
     spec = json.loads(SPEC.read_text(encoding="utf-8"))
-    return {(WORKSPACE / rel).resolve()
-            for decl in spec.values() for rel in decl["modules"].values()}
+    return {_resolve(rel) for decl in spec.values() for rel in decl["modules"].values()}
 
 
 def _mints_operator_offers(path: Path) -> list:
@@ -141,3 +144,11 @@ def test_THIS_GATE_CAN_ACTUALLY_FAIL():
         assert exchange.resolve() not in found, (
             "ophan/exchange.py is back in the registrar set — it defines `register_exchange`, which "
             "writes an exchange AGREEMENT and registers no capability. The NAME is not the test.")
+
+
+def test_a_spec_path_resolves_in_a_checkout_of_any_name():
+    """The spec's own paths land in this checkout, not in a folder that happens to be named
+    `agience-chorus` beside it."""
+    assert _resolve("agience-chorus/src/agience_chorus/seraph/bundle_spec.json") == SPEC.resolve()
+    assert _resolve("agience-crystal/x.py") == (WORKSPACE / "agience-crystal" / "x.py").resolve()
+    assert (SRC / "agience_chorus" / "sage" / "retrieval.py").resolve() in _spec_modules()
