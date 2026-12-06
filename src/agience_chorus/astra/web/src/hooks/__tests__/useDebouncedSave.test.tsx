@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useDebouncedSave } from '../useDebouncedSave';
 
-vi.mock('react-hot-toast', () => ({ default: { error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 describe('useDebouncedSave', () => {
   it('saves a pending edit when the editor unmounts', () => {

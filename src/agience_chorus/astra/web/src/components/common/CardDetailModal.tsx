@@ -5,13 +5,12 @@ import { Artifact } from '../../context/workspace/workspace.types';
 import KeyValueEditor from './KeyValueEditor';
 import { useAuth } from '../../hooks/useAuth';
 import { ArtifactResponse, ArtifactUpdate } from '../../api/types';
-import { addArtifactToCollection, removeArtifactFromCollection } from '../../api/collections';
+import { assignCollections } from './assignCollections';
 import { getStoreKeys } from '../../api/artifacts';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { keySet, toggle } from '@/display-state/lists';
-import { announceMembershipChange } from '@/constants/strings';
+import { toggle } from '@/display-state/lists';
 
 type JSONValue = string | number | boolean | null | JSONArray | JSONObject;
 type JSONArray = JSONValue[];
@@ -231,29 +230,14 @@ export default function ArtifactEditModal({ artifact, onSave, onClose }: Artifac
 
           <Button
             onClick={async () => {
-              // Handle collection membership changes via edge operations
+              // The collections change in one membership call, which never throws: a refused
+              // change is shown, and the content edit below is saved either way.
               const artifactResponse = artifact as ArtifactResponse;
               const currentIds = Array.isArray(artifactResponse.committed_collection_ids)
                 ? (artifactResponse.committed_collection_ids as string[])
                 : [];
-              const collectionsChanged = !sameIds(currentIds, selectedCollectionIds);
-
-              if (collectionsChanged && artifact.id) {
-                const currentSet = keySet(currentIds);
-                const nextSet = keySet(selectedCollectionIds);
-                for (const id of nextSet) {
-                  if (!currentSet.has(id)) {
-                    await addArtifactToCollection(id, String(artifact.id));
-                    announceMembershipChange({ container_id: id });
-                  }
-                }
-                for (const id of currentSet) {
-                  if (!nextSet.has(id)) {
-                    const rootId = String((artifact as { root_id?: string }).root_id ?? artifact.id);
-                    await removeArtifactFromCollection(id, rootId);
-                    announceMembershipChange({ container_id: id });
-                  }
-                }
+              if (artifact.id && !sameIds(currentIds, selectedCollectionIds)) {
+                await assignCollections(String(artifact.id), currentIds, selectedCollectionIds);
               }
 
               const payload: ArtifactUpdate = {

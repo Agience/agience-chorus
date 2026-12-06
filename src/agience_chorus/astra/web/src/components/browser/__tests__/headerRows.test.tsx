@@ -8,7 +8,7 @@ import { SearchPanel } from '../../search/SearchPanel';
 
 const setActiveWorkspaceIdMock = vi.fn();
 let mockWorkspaces: Array<{ id: string; name: string; created_time?: string; label_at?: 'day' | 'minute' | 'second' }> = [{ id: 'ws-1', name: 'Inbox' }];
-let mockActiveWorkspace = { id: 'ws-1', name: 'Inbox' };
+let mockActiveWorkspace: { id: string; name: string; allowed_actions?: string[] } = { id: 'ws-1', name: 'Inbox' };
 
 vi.mock('../../../hooks/useWorkspace', () => ({
   useWorkspace: () => ({
@@ -367,7 +367,7 @@ describe('uploading without dragging', () => {
   // "More" button beside New card did nothing when pressed.
   it('hands the chosen files on as a drop would, and keeps no dead button', () => {
     mockWorkspaces = [{ id: 'ws-1', name: 'Inbox' }];
-    mockActiveWorkspace = { id: 'ws-1', name: 'Inbox' };
+    mockActiveWorkspace = { id: 'ws-1', name: 'Inbox', allowed_actions: ['read', 'create'] };
     const onUploadFiles = vi.fn();
     render(
       <BrowserHeader
@@ -387,5 +387,38 @@ describe('uploading without dragging', () => {
     fireEvent.change(screen.getByTestId('upload-input'), { target: { files: [label] } });
     expect(onUploadFiles).toHaveBeenCalledWith([label]);
     expect(screen.queryByTitle('More')).toBeNull();
+  });
+});
+
+describe('what a Viewer is offered', () => {
+  // BUG-120/076: a person shared in as Viewer was offered New artifact and Upload, which Mantle refuses.
+  const header = () => render(
+    <BrowserHeader
+      activeSource={{ type: 'workspace', id: 'ws-1' } as never}
+      onToggleFilters={() => {}}
+      filtersOpen={false}
+      hasActiveFilter={false}
+      activeFilter="all"
+      viewMode="grid"
+      onViewModeChange={() => {}}
+      onNewArtifact={() => {}}
+      onUploadFiles={() => {}}
+    />,
+  );
+
+  it('offers no New artifact or Upload in a workspace Mantle does not allow them to create in', () => {
+    mockWorkspaces = [{ id: 'ws-1', name: 'Shared' }];
+    mockActiveWorkspace = { id: 'ws-1', name: 'Shared', allowed_actions: ['read'] };
+    header();
+    expect(screen.queryByRole('button', { name: 'New artifact' })).toBeNull();
+    expect(screen.queryByTitle('Upload files to this workspace')).toBeNull();
+  });
+
+  it('offers both where Mantle allows create', () => {
+    mockWorkspaces = [{ id: 'ws-1', name: 'Shared' }];
+    mockActiveWorkspace = { id: 'ws-1', name: 'Shared', allowed_actions: ['read', 'create'] };
+    header();
+    expect(screen.getByRole('button', { name: 'New artifact' })).toBeTruthy();
+    expect(screen.getByTitle('Upload files to this workspace')).toBeTruthy();
   });
 });

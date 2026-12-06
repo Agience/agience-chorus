@@ -282,8 +282,8 @@ export function SearchPanel({
             </p>
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center h-full px-4 text-center text-sm text-gray-400 gap-2">
-            <p className="font-medium text-gray-500">Nothing here yet</p>
+          <div className="flex flex-col items-center justify-center h-full px-4 text-center text-sm text-gray-600 gap-2">
+            <p className="font-medium text-gray-700">Nothing here yet</p>
             <p className="text-xs">
               Use the search bar above to find artifacts across your workspaces and collections.
             </p>

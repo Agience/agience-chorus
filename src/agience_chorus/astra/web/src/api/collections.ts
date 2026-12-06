@@ -6,7 +6,7 @@ import {
   changeGrant, listGrantsAtOrigin, makeGrant, revokeGrant, type GrantInput,
 } from './authority';
 import type { RemoveResult } from '../utils/removal';
-import { COLLECTION_CONTENT_TYPE } from '@/utils/content-type';
+import { COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE } from '@/utils/content-type';
 import { subscribeEvents, type BusEvent } from './events';
 import { completeFromFeed } from './feedArtifact';
 import { withMarks } from './marks';
@@ -56,6 +56,13 @@ export function listVisibleOfTypes(contentTypes: string[], action: string = 'rea
   );
 }
 
+// Every collection and workspace the caller may do `action` to, in one listing, each with the
+// marks that tell apart those shown under one name: what an artifact can be placed into.
+export function listPlaces(action: string = 'create'): Promise<CollectionResponse[]> {
+  const rows = listVisibleOfTypes([COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE], action) as unknown as Promise<CollectionResponse[]>;
+  return withMarks(withMarks(rows, COLLECTION_CONTENT_TYPE), WORKSPACE_CONTENT_TYPE);
+}
+
 // get a single collection
 export async function getCollection(id: string, _grantKey?: string): Promise<CollectionResponse> {
   return get<CollectionResponse>(`/artifacts/${id}`);
@@ -99,10 +106,24 @@ export function deleteCollection(id: string): Promise<void> {
   return del(`/artifacts/${id}`);
 }
 
-// The grants on a resource, as Origin's own record holds them, read in the person's Origin session
-// (round 13). Mantle's listing is never the source of a change.
-export function listGrants(collectionId: string): Promise<GrantResponse[]> {
-  return listGrantsAtOrigin(collectionId);
+/** The grants on a resource (B-5087). Mantle lists them to an admin of the resource, and each row
+ * Origin's own record also holds takes Origin's view of it: the person's name, an invite's claims,
+ * and a pending invite's address and sent time, which Origin gives only to an admin. A change or
+ * revoke names only such a row, so its prior state is Origin's record (round 13, H2). A grant
+ * Origin holds that Mantle has not yet applied from the feed is listed from Origin. Mantle answers
+ * no one else: a person who may share but not administer reads Origin's record, which names no
+ * address to them. */
+export async function listGrants(collectionId: string): Promise<GrantResponse[]> {
+  const atOrigin = listGrantsAtOrigin(collectionId);
+  atOrigin.catch(() => undefined); // read below, or returned whole when Mantle does not answer
+  const listed = await get<GrantResponse[]>(`/grants?resource_id=${encodeURIComponent(collectionId)}`)
+    .catch(() => null);
+  if (!Array.isArray(listed)) return atOrigin;
+  const origin = await atOrigin.catch(() => [] as GrantResponse[]);
+  const byId = new Map(origin.map((g) => [String(g.id), g]));
+  const seen = new Set(listed.map((g) => String(g.id)));
+  return [...listed.map((g) => ({ ...g, ...(byId.get(String(g.id)) ?? {}) }) as GrantResponse),
+          ...origin.filter((g) => !seen.has(String(g.id)))];
 }
 
 /** A grant as the resource's types mark it: `member`, `invited` or `declined`, or another mark a type declares. */
@@ -135,11 +156,11 @@ export function shownRole(name: string): string {
 /** What a role lets someone do, in one line, read from its actions. */
 export function roleHint(actions: string[]): string {
   const has = (a: string) => actions.includes(a);
-  if (has('admin')) return 'Can do everything, and manage who has access.';
-  if (has('share')) return 'Can add, change, delete and run artifacts, and share them.';
-  if (has('update')) return 'Can add, change and delete artifacts.';
-  if (has('create')) return 'Can read and add artifacts. Cannot change what others made.';
-  if (has('read')) return 'Can read.';
+  if (has('admin')) return 'can change artifacts, run and share them, and manage who has access.';
+  if (has('share')) return 'can change artifacts, run them and share them.';
+  if (has('update')) return 'can change artifacts: add, edit and delete them.';
+  if (has('create')) return 'can read and add artifacts, but not change what others made.';
+  if (has('read')) return 'can read.';
   return '';
 }
 
@@ -262,10 +283,6 @@ export function getCollectionArtifactContentUrl(
   _grantKey?: string,
 ): Promise<{ url: string; expires_in: number | null; filename?: string }> {
   return get(`/artifacts/${rootId}/content-url`);
-}
-
-export function addArtifactToCollection(_collectionId: string, versionId: string): Promise<ArtifactResponse> {
-  return post(`/artifacts`, { container_id: _collectionId, source_artifact_id: versionId });
 }
 
 export function removeArtifactFromCollection(collectionId: string, rootId: string): Promise<RemoveResult> {

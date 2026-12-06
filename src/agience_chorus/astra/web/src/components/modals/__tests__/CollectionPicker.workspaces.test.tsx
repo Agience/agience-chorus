@@ -4,17 +4,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const listCollections = vi.fn(async (_action?: string, contentType?: string) =>
-  contentType?.includes('workspace')
-    ? [{ id: 'ws-agency', name: 'Agience', created_by: 'agency', created_time: '2026-11-01T00:00:00Z' },
-       { id: 'ws-mine', name: 'Agience', created_by: 'me', created_time: '2026-11-01T00:00:00Z' }]
-    : [{ id: 'c-1', name: 'Notes', created_time: '2026-11-01T00:00:00Z' }]);
+const WS = 'application/vnd.agience.workspace+json';
+// One listing answers both types; workspaces are told apart by their stored type.
+const listPlaces = vi.fn(async (_action?: string) => [
+  { id: 'ws-agency', name: 'Agience', content_type: WS, created_by: 'agency', created_time: '2026-11-01T00:00:00Z' },
+  { id: 'c-1', name: 'Notes', content_type: 'application/vnd.agience.collection+json', created_time: '2026-11-01T00:00:00Z' },
+  { id: 'ws-mine', name: 'Agience', context: JSON.stringify({ content_type: WS }), created_by: 'me', created_time: '2026-11-01T00:00:00Z' },
+]);
 vi.mock('../../../api/collections', () => ({
-  listCollections: (...a: [string?, string?]) => listCollections(...a),
+  listPlaces: (...a: [string?]) => listPlaces(...a),
   createCollection: vi.fn(),
 }));
 vi.mock('../../../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ activeWorkspaceId: 'ws-1' }) }));
-vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../../../context/auth/AuthContext', async () => { const { createContext } = await import('react'); return { AuthContext: createContext({ user: { id: 'me' } }) }; });
 
 import { CollectionPicker } from '../CollectionPicker';
@@ -24,7 +26,11 @@ describe('Assign to Collections', () => {
     const onSelect = vi.fn();
     render(<CollectionPicker open onClose={() => {}} onSelect={onSelect} multiple selectedCollectionIds={[]} />);
     await waitFor(() => expect(screen.getAllByText('Agience').length).toBe(2));
-    expect(listCollections).toHaveBeenCalledWith('create', 'application/vnd.agience.workspace+json');
+    expect(listPlaces).toHaveBeenCalledTimes(1);
+    expect(listPlaces).toHaveBeenCalledWith('create');
+    // Collections first, then the workspaces.
+    expect(screen.getAllByRole('button').map(b => b.textContent).findIndex(t => t?.includes('Notes')))
+      .toBeLessThan(screen.getAllByRole('button').map(b => b.textContent).findIndex(t => t?.includes('Agience')));
     // Two of one name are told apart by whose they are (BUG-042).
     const [row, mine] = screen.getAllByText('Agience').map(e => e.closest('button') as HTMLButtonElement);
     expect(row.textContent).toContain('Workspace · shared with you');

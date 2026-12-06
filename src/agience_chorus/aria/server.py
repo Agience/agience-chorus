@@ -45,7 +45,7 @@ import pathlib
 from typing import Any, Dict, List, Optional
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from agience_chorus._tool_errors import PersonaMCP
 
 log = logging.getLogger("agience-server-aria")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s - %(name)s - %(message)s")
@@ -176,7 +176,7 @@ def _require_user_headers() -> dict[str, str]:
     return _auth.require_user_headers()
 
 
-mcp = FastMCP(
+mcp = PersonaMCP(
     "agience-server-aria",
     instructions=(
         "You are Aria, the Agience presentation and interface server. "

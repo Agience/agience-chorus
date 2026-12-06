@@ -22,7 +22,7 @@ vi.mock('@/hooks/useWorkspace', () => ({
       committed_collection_ids: ['col-1'], container_ids: ['ws-agency', 'col-1', 'col-hidden'],
       containers: [{ id: 'ws-agency', name: 'Agience' }, { id: 'col-1', name: 'Notes' }],
     }],
-    displayedArtifacts: [], updateArtifact: vi.fn(),
+    displayedArtifacts: [], updateArtifact: vi.fn(), readVersion: async () => ({ etag: '' }),
   }),
 }));
 vi.mock('@/hooks/useWorkspaces', () => ({
@@ -49,7 +49,7 @@ vi.mock('@/components/containers/ContainerCardViewer', () => ({ default: () => <
 vi.mock('@/hooks/useDebouncedSave', () => ({
   useDebouncedSave: () => ({ isSaving: false, lastSaved: null, resetTracking: () => {} }),
 }));
-vi.mock('@/api/collections', () => ({ addArtifactToCollection: vi.fn(), ...api,
+vi.mock('@/api/collections', () => ({ ...api,
                                        getCollection: vi.fn().mockResolvedValue({ name: 'x' }) }));
 
 describe('Manage Collections', () => {

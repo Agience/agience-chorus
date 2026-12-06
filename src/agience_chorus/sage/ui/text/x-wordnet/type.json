@@ -1,5 +1,6 @@
 {
   "content_type": "text/x-wordnet",
+  "audience": "platform",
   "version": 1,
   "inherits": [
     "text/plain"

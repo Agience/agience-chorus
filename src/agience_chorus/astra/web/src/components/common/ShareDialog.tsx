@@ -252,10 +252,10 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
     setInviteError(null);
     setSending(true);
     try {
-      // Made at Origin, in the person's Origin session, for this one address (round 13): Origin
-      // makes the link and mails it there; the claimant must sign in with that address. The item
-      // is the one open in the route, named as the owner confirmed it; Origin echoes both and puts
-      // them in its mail (review 14). Facet never holds the link.
+      // Made at Mantle on the person's proof for this one address, which Mantle knows only by its
+      // digest; Origin mails the link there, and the claimant must sign in with that address. The
+      // item is the one open in the route, named as the owner confirmed it; Origin echoes both and
+      // puts them in its mail (review 14). Facet never shows the link.
       const made = await createGrant(routeId, {
         grantee_type: 'invite',
         target_entity: to,

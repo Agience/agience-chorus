@@ -299,10 +299,11 @@ async function sendTurn(messages) {
 
     const textContent = (result.content || []).find(c => c.type === 'text');
     const text = (textContent && textContent.text) || '';
-    if (result.isError) throw new Error(text || 'The question could not be answered.');
     let parsed;
     try { parsed = JSON.parse(text); } catch { parsed = { answer: text }; }
-    if (parsed.error) throw new Error(parsed.error);
+    if (result.isError || parsed.error) {
+      throw new Error(parsed.error || parsed.reason || text || 'The question could not be answered.');
+    }
 
     let reply;
     if (parsed.answer) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import toast from 'react-hot-toast';
+import { toast } from 'sonner';
 
 interface UseDebouncedSaveOptions {
   delay?: number; // Default 2000ms (2 seconds)

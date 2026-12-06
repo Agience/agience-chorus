@@ -105,6 +105,28 @@ describe('AuthProvider', () => {
       expect(screen.getByTestId('user')).toHaveTextContent('test@example.com');
     });
 
+    it('writes no address, name or token to the console on a valid sign-in', async () => {
+      localStorage.setItem('access_token', 'existing-token');
+      get.mockResolvedValueOnce(mockUser);
+      const spies = ['log', 'info', 'debug', 'warn', 'error'].map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+
+      render(
+        <AuthProvider>
+          <TestConsumer />
+        </AuthProvider>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('authenticated')).toHaveTextContent('yes');
+      });
+
+      const written = spies.flatMap((s) => s.mock.calls.flat()).map((a) => (typeof a === 'string' ? a : JSON.stringify(a) ?? String(a)));
+      for (const secret of [mockUser.email, mockUser.name, 'existing-token']) {
+        expect(written.filter((w) => w.includes(secret))).toEqual([]);
+      }
+      spies.forEach((s) => s.mockRestore());
+    });
+
     it('clears invalid token from localStorage', async () => {
       localStorage.setItem('access_token', 'invalid-token');
       get.mockRejectedValueOnce(new Error('Unauthorized'));

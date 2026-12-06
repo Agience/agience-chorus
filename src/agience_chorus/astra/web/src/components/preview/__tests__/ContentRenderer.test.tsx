@@ -3,10 +3,14 @@
  * sandboxed: whatever the URL actually serves gets no scripts, forms, popups or top navigation.
  */
 
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 
 import { ContentRenderer } from '../ContentRenderer';
+import { setRuntimeContentTypes } from '@/registry/content-types';
+import { MEDIA_TYPES } from './mediaTypes';
+
+beforeEach(() => { setRuntimeContentTypes(MEDIA_TYPES); });
 
 describe('ContentRenderer PDF embed', () => {
   it('renders the PDF iframe with an empty (fully restrictive) sandbox', () => {

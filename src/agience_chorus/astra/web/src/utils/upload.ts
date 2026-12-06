@@ -16,6 +16,42 @@
 import { updateUploadStatus } from '../api/workspaces';
 import { mantleTokenFor } from '../auth/mantleToken';
 import { getRuntimeConfig } from '../config/runtime';
+import type { Artifact } from '../context/workspace/workspace.types';
+
+/** How long a PUT may go without sending a byte before it is given up as failed. */
+export const UPLOAD_STALL_MS = 60_000;
+
+/** How long Mantle may take to answer once the last byte is sent: it seals and stores the file. */
+export const UPLOAD_ANSWER_MS = 300_000;
+
+/** The words a person is shown for a failed upload: the server's own reason when it gave one. */
+export function uploadErrorText(err: unknown): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  if (typeof detail === 'string' && detail) return detail;
+  if (err instanceof Error && err.message) return err.message;
+  return 'Unknown error';
+}
+
+/**
+ * Mark an upload failed, on the server and on its card. The card shows the failure even when the
+ * server cannot be told, so it never sits at a progress that will not move.
+ */
+export async function markUploadFailed(
+  workspaceId: string,
+  uploadId: string,
+  context: string | undefined | null,
+  patchLocally: (artifact: Partial<Artifact>) => void,
+): Promise<void> {
+  try {
+    const answered = await updateUploadStatus(workspaceId, uploadId, { status: 'failed' });
+    if (answered) {
+      patchLocally(answered as unknown as Partial<Artifact>);
+      return;
+    }
+  } catch { /* shown on the card below */ }
+  const next = withUploadStatus(context, { status: 'failed' });
+  if (next) patchLocally({ id: uploadId, context: next });
+}
 
 /**
  * An artifact context string with `upload` set to uploading at `progress` (0 to 1), for the
@@ -24,6 +60,14 @@ import { getRuntimeConfig } from '../config/runtime';
  * part of a context. Null when the context is not a JSON object.
  */
 export function withUploadProgress(context: string | undefined | null, progress: number): string | null {
+  return withUploadStatus(context, { status: 'uploading', progress });
+}
+
+/** An artifact context string with `upload` merged with `upload`, for local state only. */
+export function withUploadStatus(
+  context: string | undefined | null,
+  upload: { status: string; progress?: number },
+): string | null {
   if (!context) return null;
   let parsed: unknown;
   try {
@@ -34,7 +78,7 @@ export function withUploadProgress(context: string | undefined | null, progress:
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const ctx = parsed as Record<string, unknown>;
   const prior = ctx.upload && typeof ctx.upload === 'object' ? (ctx.upload as Record<string, unknown>) : {};
-  return JSON.stringify({ ...ctx, upload: { ...prior, status: 'uploading', progress } });
+  return JSON.stringify({ ...ctx, upload: { ...prior, ...upload } });
 }
 
 /**
@@ -64,8 +108,26 @@ export async function uploadWithProgress(
     // proxied PUT returned 401 until this was added.
     if (bearer) xhr.setRequestHeader("Authorization", `Bearer ${bearer}`);
     
+    // A PUT that sends nothing for `UPLOAD_STALL_MS` is given up, so a card never waits on a
+    // request that will not end.
+    let stall: ReturnType<typeof setTimeout> | undefined;
+    const watch = (allSent = false) => {
+      if (stall !== undefined) clearTimeout(stall);
+      stall = setTimeout(() => {
+        // Rejected first, so the reason is this one and not the abort's.
+        reject(new Error(allSent ? "Mantle did not answer the upload" : "the upload stopped sending"));
+        xhr.abort();
+      }, allSent ? UPLOAD_ANSWER_MS : UPLOAD_STALL_MS);
+    };
+    const settle = (fn: () => void) => () => {
+      if (stall !== undefined) clearTimeout(stall);
+      fn();
+    };
+    xhr.upload.onload = () => watch(true);
+
     // Send progress updates to backend
     xhr.upload.onprogress = (e) => {
+      watch(e.lengthComputable && e.loaded >= e.total);
       if (e.lengthComputable) {
         const progress = e.loaded / e.total;
         
@@ -80,8 +142,10 @@ export async function uploadWithProgress(
       }
     };
     
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`PUT ${xhr.status}`)));
-    xhr.onerror = () => reject(new Error("PUT network error"));
+    xhr.onload = settle(() => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`PUT ${xhr.status}`))));
+    xhr.onerror = settle(() => reject(new Error("PUT network error")));
+    xhr.onabort = settle(() => reject(new Error("the upload was stopped")));
     xhr.send(file);
+    watch();
   });
 }

@@ -265,3 +265,70 @@ def test_the_server_keeps_one_listener_per_trigger(tmp_path, monkeypatch):
 
     asyncio.run(run())
     assert started == [("t1", "wss://mantle.example/events")]
+
+
+# ── a trigger narrowed to a type and to field values ─────────────────────────────────────────────
+TICKET = "application/vnd.example.ticket+json"
+NARROW = {"container_id": "inbox-c", "event_names": ["artifact.created", "artifact.updated"],
+          "content_types": [TICKET], "where": {"state": ["test", "done"]}}
+
+
+class Docs(FakeHttp):
+    """Answers the timer's card, and each changed artifact by its id."""
+
+    def __init__(self, ctx, docs):
+        super().__init__(ctx)
+        self.docs = docs
+
+    def http(self):
+        base = super().http()
+
+        def get(url, key):
+            aid = url.rsplit("/", 1)[-1]
+            if aid in self.docs:
+                self.calls.append(("GET", url, key))
+                return (200, self.docs[aid]) if self.docs[aid] is not None else (404, {})
+            return base.get(url, key)
+        return T.Http(get=get, post=base.post, patch=base.patch)
+
+
+def _typed(art_id, name, ct=TICKET, event_id=None):
+    e = _event(art_id=art_id, name=name, event_id=event_id or f"e-{art_id}-{name}")
+    e["payload"]["artifact"]["content_type"] = ct
+    return e
+
+
+def test_a_narrowed_trigger_is_validated():
+    assert T.check_on(NARROW) == {**NARROW, "content_types": [TICKET], "where": {"state": ["test", "done"]}}
+    assert T.check_on({"container_id": "c1", "where": {"state": "test"}})["where"] == {"state": ["test"]}
+    for bad in ({"container_id": "c1", "content_types": [""]}, {"container_id": "c1", "where": {"state": []}},
+                {"container_id": "c1", "where": ["state"]},
+                {"container_id": "c1", "event_names": ["artifact.deleted"], "where": {"state": "x"}}):
+        with pytest.raises(T.ScheduleError):
+            T.check_on(bad)
+
+
+def test_a_trigger_runs_its_operator_once_per_matching_create_and_update(tmp_path):
+    """Harness dismantle G5: a trigger (type, event, field filter, operator) runs its operator once
+    for each matching change, on a create and on an update, and passes over the rest."""
+    store = T.Store(tmp_path)
+    store.arm("t1", "jg-1", "p-1", on=NARROW)
+    docs = {"a-new": {"id": "a-new", "context": json.dumps({"state": "test"})},
+            "a-upd": {"id": "a-upd", "context": json.dumps({"state": "done"})},
+            "a-open": {"id": "a-open", "context": json.dumps({"state": "open"})},
+            "a-gone": None}
+    fake = Docs(_ctx(on=NARROW), docs)
+    http = fake.http()
+
+    def fire(event):
+        return T.fire_on_event(store, http, "http://m", "http://c", NOW, _tokens(), "t1", event)
+
+    assert fire(_typed("a-new", "artifact.created")) == "fired (200)"
+    assert fire(_typed("a-upd", "artifact.updated")) == "fired (200)"
+    assert fire(_typed("a-upd", "artifact.updated")) == "already heard", "at least once, run once"
+    assert fire(_typed("a-open", "artifact.updated")) == "passed over (state is not test or done)"
+    assert fire(_typed("a-x", "artifact.created", ct="text/plain")) == "passed over (not a type it fires on)"
+    assert fire(_typed("a-gone", "artifact.updated")) == "passed over (the changed artifact could not be read)"
+    ran = [(b["params"]["artifact_id"], b["params"]["event"]) for _, _, _, b in fake.runs()]
+    assert ran == [("a-new", "artifact.created"), ("a-upd", "artifact.updated")]
+    assert all(c[2] == "m-tok" for c in fake.calls if c[0] == "GET"), "read on the timer's own delegation"

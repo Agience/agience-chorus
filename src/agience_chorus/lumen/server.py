@@ -59,7 +59,7 @@ import uuid
 from typing import Any, Optional
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from agience_chorus._tool_errors import PersonaMCP
 from prism.trust import (
     ServerAuth as _AgienceServerAuth,
     MissingDelegationError,
@@ -175,7 +175,7 @@ def _delegation_token() -> str:
     return _auth.request_user_token.get("")
 
 
-mcp = FastMCP(
+mcp = PersonaMCP(
     "agience-server-lumen",
     instructions=(
         "You are Lumen, the Agience wisdom & inference server. "

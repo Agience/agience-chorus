@@ -5,6 +5,8 @@ import { post } from './api';
 export interface DropResult {
   accepted: string[];
   refused: string[];
+  /** Why each refused id was not taken, when the server says: one line per id. */
+  failed?: { artifact_id: string; detail: string }[];
   accepts?: string[];
   result?: unknown;
 }

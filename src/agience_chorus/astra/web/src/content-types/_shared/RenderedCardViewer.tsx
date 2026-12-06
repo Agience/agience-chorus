@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ContentRenderer } from '@/components/preview/ContentRenderer';
 import type { Artifact } from '@/context/workspace/workspace.types';
-import { useWorkspaces } from '@/hooks/useWorkspaces';
-import { needsContentUrl, resolveArtifactContentUrl } from '@/utils/artifactDownload';
+import { useArtifactContentUrl } from './useArtifactContentUrl';
 import { getContextContentType, safeParseArtifactContext } from '@/utils/artifactContext';
 
 function MetaRow({ label, value }: { label: string; value?: string | number | null }) {
@@ -23,7 +22,6 @@ export default function RenderedCardViewer({
   state?: string;
   onOpenCollection?: (collectionId: string) => void;
 }) {
-  const { activeWorkspaceId } = useWorkspaces();
   const parsedContext = useMemo(() => safeParseArtifactContext(artifact.context), [artifact.context]);
   const mime = useMemo(
     () => getContextContentType(parsedContext) ?? (typeof parsedContext.content_type === 'string' ? parsedContext.content_type : undefined),
@@ -42,33 +40,7 @@ export default function RenderedCardViewer({
     if (typeof parsedContext.size === 'number') return parsedContext.size;
     return undefined;
   }, [parsedContext]);
-  const [signedUrl, setSignedUrl] = useState<string | undefined>(undefined);
-
-  const shouldFetchUrl = needsContentUrl(mime, parsedContext);
-
-  useEffect(() => {
-    if (!shouldFetchUrl) {
-      setSignedUrl(undefined);
-      return;
-    }
-    if (rawUri && /^https?:\/\//i.test(rawUri)) {
-      setSignedUrl(undefined);
-      return;
-    }
-
-    let cancelled = false;
-    resolveArtifactContentUrl(artifact, activeWorkspaceId ?? undefined)
-      .then((url) => {
-        if (!cancelled) setSignedUrl(url);
-      })
-      .catch(() => {
-        if (!cancelled) setSignedUrl(undefined);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkspaceId, artifact, shouldFetchUrl, rawUri]);
+  const content = useArtifactContentUrl(artifact, parsedContext, rawUri);
 
   return (
     <div className="flex flex-col h-full bg-white overflow-y-auto px-4 py-4 gap-4">
@@ -82,7 +54,8 @@ export default function RenderedCardViewer({
           content={artifact.content || ''}
           mime={mime}
           filename={filename}
-          uri={signedUrl ?? rawUri}
+          uri={content.url ?? rawUri}
+          error={content.failed ? 'The content could not be loaded.' : undefined}
         />
       </div>
     </div>

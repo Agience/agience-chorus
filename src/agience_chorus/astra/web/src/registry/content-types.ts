@@ -10,6 +10,7 @@
  */
 import type { IconType } from 'react-icons';
 import type { ComponentType } from 'react';
+import type { ArtifactVersion } from '@/context/workspace/WorkspaceContext';
 import { contentTypeDefinitions, CONTENT_TYPE_FALLBACK } from 'virtual:content-types';
 import type {
   ResolvedContentType,
@@ -21,6 +22,11 @@ import type {
 import type { Artifact } from '@/context/workspace/workspace.types';
 import { resolveIcon } from './icon-map';
 import { resolveViewer } from './viewer-map';
+import { deriveTypeLabel } from './type-label';
+import { VIEWER_KEY as IMAGE_VIEWER } from '@/content-types/image/_wildcard';
+import { VIEWER_KEY as AUDIO_VIEWER } from '@/content-types/audio/_wildcard';
+import { VIEWER_KEY as VIDEO_VIEWER } from '@/content-types/video/_wildcard';
+import { VIEWER_KEY as PDF_VIEWER } from '@/content-types/application/pdf';
 
 /**
  * View Modes & States
@@ -142,6 +148,9 @@ export interface ContentTypeDefinition {
    */
   record?: RecordConfig;
 
+  /** The key of the viewer the type declares (`viewer` in its presentation), when it names one. */
+  viewerKey?: string;
+
   /** Lazy viewer/editor component. */
   viewer?: () => Promise<{
     default: ComponentType<{
@@ -150,6 +159,8 @@ export interface ContentTypeDefinition {
       state?: ViewState;
       onOpenCollection?: (collectionId: string) => void;
       onOpenArtifact?: (artifact: Artifact) => void;
+      /** The version the window's copy was read at; a viewer that saves saves from it. */
+      version?: ArtifactVersion;
     }>;
   }>;
 
@@ -232,6 +243,7 @@ function hydrateDefinition(raw: ResolvedContentType): ContentTypeDefinition {
     ...(raw.resource_uri ? { resourceUri: raw.resource_uri } : {}),
     ...(raw.resource_server ? { resourceServer: raw.resource_server } : {}),
     viewer: viewerFactory ?? undefined,
+    ...(raw.viewer ? { viewerKey: raw.viewer } : {}),
     creatable: raw.creatable,
     extensions: raw.extensions,
     notFor: raw.not_for ?? [],
@@ -294,7 +306,7 @@ function serverEntryToResolved(entry: {
     extensions: arr(typeBlock.extensions) ?? [],
     not_for: arr(def.not_for) ?? [],
     description: str(typeBlock.description) ?? str(ui.description) ?? '',
-    label: str(ui.label) ?? ct,
+    label: str(ui.label) ?? deriveTypeLabel(ct),
     icon: str(ui.icon) ?? 'file',
     color: str(ui.color) ?? '#9ca3af',
     badge_class: str(ui.badge_class) ?? '',
@@ -398,6 +410,24 @@ export function getContentType(artifact: Artifact): ContentTypeDefinition {
 /** Returns the ContentTypeDefinition whose id or MIME matches the given value. */
 export function getContentTypeById(id: string): ContentTypeDefinition | undefined {
   return CONTENT_TYPES.find((t) => t.id === id || t.content_type === id);
+}
+
+/** How a type's content is embedded when it is media: decided by the viewer the type declares. */
+export type MediaKind = 'image' | 'audio' | 'video' | 'pdf';
+
+const MEDIA_VIEWERS: Record<string, MediaKind> = {
+  [IMAGE_VIEWER]: 'image',
+  [AUDIO_VIEWER]: 'audio',
+  [VIDEO_VIEWER]: 'video',
+  [PDF_VIEWER]: 'pdf',
+};
+
+/** The media kind of a MIME type, from the type the registry resolves it to; undefined when that
+ * type is not media. */
+export function mediaKindOf(contentType: string | undefined): MediaKind | undefined {
+  if (!contentType) return undefined;
+  const key = findForContentType(contentType).viewerKey;
+  return key ? MEDIA_VIEWERS[key] : undefined;
 }
 
 /** All types that users can create (creatable === true). */

@@ -24,6 +24,7 @@ import { CHAT_CONTENT_TYPE } from '@/utils/content-type';
 import { useUpgradePrompt } from '@/hooks/useUpgradePrompt';
 import { useAddressedFlag } from '@/hooks/useAddressedView';
 import { getArtifact } from '@/api/artifacts';
+import { allows } from '@/utils/artifact-permissions';
 
 // No 'llm-keys' section: the platform does not expose model selection to the user.
 type SettingsSection = 'profile' | 'billing';
@@ -82,7 +83,10 @@ export default function HeaderBar({
   const shortcutHint = formatShortcutCombo('mod+/').join(' + ');
   const { createArtifact } = useWorkspace();
   const { activeWorkspaceId, workspaces } = useWorkspaces();
-  const activeWorkspaceName = workspaces?.find((w) => w.id === activeWorkspaceId)?.name;
+  const activeWorkspaceRow = workspaces?.find((w) => w.id === activeWorkspaceId);
+  const activeWorkspaceName = activeWorkspaceRow?.name;
+  // Share is offered only where Mantle allows the caller to share the open workspace.
+  const canShareWorkspace = Boolean(activeWorkspaceId) && allows(activeWorkspaceRow, 'share');
 
   // Open settings modal when initialSection is set from parent
   useEffect(() => {
@@ -257,7 +261,7 @@ export default function HeaderBar({
             {panelButton('right', 'Workspace', <FiGrid className="h-5 w-5" />)}
           </div>
           <div className="flex-1" />
-          {activeWorkspaceId && (
+          {canShareWorkspace && (
             <IconButton size="lg" variant="ghost" className={NARROW_TARGET}
                         onClick={() => setShowShare(true)} title="Share this workspace" aria-label="Share workspace">
               <Share2 />
@@ -333,8 +337,8 @@ export default function HeaderBar({
           </IconButton>
         )}
 
-        {/* Share — active workspace only */}
-        {activeWorkspaceId && (
+        {/* Share — the open workspace, where the caller may share it */}
+        {canShareWorkspace && (
           <IconButton
             size="lg"
             variant="ghost"

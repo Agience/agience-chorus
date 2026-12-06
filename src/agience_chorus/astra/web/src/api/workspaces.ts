@@ -117,19 +117,6 @@ export function addArtifactToWorkspace(
   return namedCreate({ container_id: workspaceId, ...input });
 }
 
-// Import a collection artifact (by root_id) into a workspace — links, does not copy
-export function importCollectionArtifactToWorkspace(
-  workspaceId: string,
-  rootId: string,
-  beforeId?: string
-): Promise<ArtifactResponse> {
-  return post(`/artifacts`, {
-    container_id: workspaceId,
-    source_artifact_id: rootId,
-    ...(beforeId ? { before_id: beforeId } : {}),
-  });
-}
-
 // update an artifact
 export function updateWorkspaceArtifact(
   _workspaceId: string,

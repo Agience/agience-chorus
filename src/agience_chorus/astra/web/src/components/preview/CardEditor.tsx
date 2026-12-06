@@ -4,7 +4,7 @@ import { Tag, Calendar, Folder, Trash2, Archive, RefreshCw, FolderInput, Save, X
 import { toast } from 'sonner';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { useCollections } from '../../hooks/useCollections';
-import { addArtifactToCollection, removeArtifactFromCollection } from '../../api/collections';
+import { assignCollections } from '../common/assignCollections';
 import { useShortcuts } from '../../context/shortcuts/useShortcuts';
 import { useDebouncedSave } from '../../hooks/useDebouncedSave';
 import { useArtifactContent } from '../../hooks/useArtifactContent';
@@ -20,9 +20,10 @@ import { safeParseArtifactContext, stringifyArtifactContext, type ArtifactContex
 import { getTransformFromArtifact } from '@/context/palette/orderSpec';
 import TransformCardSummary from '@/components/palette/OrderCardSummary';
 import { formatDay } from '@/utils/dates';
-import { keySet, without } from '@/display-state/lists';
+import { without } from '@/display-state/lists';
 import { pastesArg, trackEdit, type Range } from '@/utils/pasteRanges';
 import { exportDocument } from '@/api/authorship';
+import type { ArtifactVersion } from '@/context/workspace/WorkspaceContext';
 // Type color accents apply to grid artifacts; the preview header stays neutral.
 
 interface CardEditorProps {
@@ -45,6 +46,7 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
     deleteArtifact,
     updateArtifact,
     writeDocument,
+    readVersion,
     extractInformationFromSelection,
   } = useWorkspace();
   const { collections = [] } = useCollections();
@@ -90,6 +92,17 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
   const [newTag, setNewTag] = useState('');
   // Ranges of editContent pasted since it was loaded (FR-044); a save sends them with the text.
   const pastesRef = useRef<Range[]>([]);
+  // The version this editor's copy was read at; every save is made from it.
+  const versionRef = useRef<ArtifactVersion>({ etag: '' });
+  const editing = isEditing || isEditingContent;
+  useEffect(() => {
+    if (!editing) return;
+    let live = true;
+    readVersion(artifactId)
+      .then(v => { if (live) versionRef.current.etag = v.etag; })
+      .catch(err => console.error('[CardEditor] read version failed', err));
+    return () => { live = false; };
+  }, [editing, artifactId, readVersion]);
 
   // Keep editContent in sync when resolvedContent arrives asynchronously (S3 fetch).
   useEffect(() => {
@@ -106,7 +119,7 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
     // Text goes through Astra so its authorship record stays with it; the context then carries that record.
     let base = ctx;
     if (editContent !== artifact.content) {
-      const stored = await writeDocument(String(artifact.id), editContent, pastesArg(pastesRef.current));
+      const stored = await writeDocument(String(artifact.id), editContent, pastesArg(pastesRef.current), versionRef.current);
       if (stored === null) return;
       base = safeParseArtifactContext(stored);
     }
@@ -121,7 +134,7 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
     if (!(await updateArtifact({
       id: String(artifact.id),
       context: stringifyArtifactContext(updatedContext),
-    }))) return;
+    }, versionRef.current))) return;
 
     setHasUnsavedChanges(false);
     setIsEditing(false);
@@ -146,7 +159,7 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
       delay: 2000,
       onSave: async (newContent) => {
         if (!artifact) return;
-        return (await writeDocument(String(artifact.id), newContent, pastesArg(pastesRef.current))) !== null;
+        return (await writeDocument(String(artifact.id), newContent, pastesArg(pastesRef.current), versionRef.current)) !== null;
       },
       enabled: isEditingContent && editContent !== artifact?.content,
     }
@@ -298,21 +311,7 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
   };
 
   const handleSelectCollections = async (collectionIds: string[]) => {
-    const currentIds = keySet(committedCollectionIds);
-    const nextIds = keySet(collectionIds);
-    // Add to new collections
-    for (const id of nextIds) {
-      if (!currentIds.has(id)) {
-        await addArtifactToCollection(id, String(artifact.id));
-      }
-    }
-    // Remove from old collections
-    for (const id of currentIds) {
-      if (!nextIds.has(id)) {
-        const rootId = String((artifact as { root_id?: string }).root_id ?? artifact.id);
-        await removeArtifactFromCollection(id, rootId);
-      }
-    }
+    await assignCollections(String(artifact.id), committedCollectionIds, collectionIds);
     setShowCollectionPicker(false);
   };
 

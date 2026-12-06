@@ -66,7 +66,7 @@ from email.mime.text import MIMEText
 from typing import Optional
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from agience_chorus._tool_errors import PersonaMCP
 from mcp.types import ToolAnnotations
 
 from agience_chorus import _egress
@@ -135,7 +135,7 @@ def create_iris_app():
     return _auth.create_app(mcp)
 
 
-mcp = FastMCP(
+mcp = PersonaMCP(
     "agience-server-iris",
     instructions=(
         "You are Iris, the Agience routing and communication, transport, and routing server. "

@@ -4,8 +4,7 @@
  * Route-level page for the main authenticated workspace experience.
  * Delegates layout to MainLayout, which owns:
  * - HeaderBar (global top bar)
- * - SidebarEnhanced (left sidebar)
- * - WorkspaceShell (center tabs + Browser)
+ * - SearchPanel and WorkspacePanel (the two panels)
  * - FooterBar (global footer)
  */
 

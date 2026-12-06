@@ -5,7 +5,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../api/collections', () => ({
-  listCollections: async (_action?: string, contentType?: string) => contentType?.includes('workspace') ? [] : [
+  listPlaces: async () => [
     { id: 'c-all', name: 'All of them', created_time: '2026-10-01T00:00:00Z' },
     { id: 'c-some', name: 'Some of them', created_time: '2026-10-01T00:00:00Z' },
     { id: 'c-none', name: 'None of them', created_time: '2026-10-01T00:00:00Z' },
@@ -13,7 +13,7 @@ vi.mock('../../../api/collections', () => ({
   createCollection: vi.fn(),
 }));
 vi.mock('../../../hooks/useWorkspaces', () => ({ useWorkspaces: () => ({ activeWorkspaceId: 'ws-1' }) }));
-vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../../../context/auth/AuthContext', async () => { const { createContext } = await import('react'); return { AuthContext: createContext({ user: { id: 'me' } }) }; });
 
 import { CollectionPicker } from '../CollectionPicker';

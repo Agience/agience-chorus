@@ -9,14 +9,8 @@ export function isS3Stored(context: Record<string, unknown>): boolean {
   return storage?.mode === 'minio-only' || storage?.mode === 's3';
 }
 
-export function needsSignedContentUrl(contentType?: string): boolean {
-  return Boolean(
-    contentType && (contentType === 'application/pdf' || contentType.startsWith('image/') || contentType.startsWith('audio/') || contentType.startsWith('video/'))
-  );
-}
-
 /** Returns true when we need to fetch a signed content URL — the artifact content lives in S3. */
-export function needsContentUrl(_contentType: string | undefined, context: Record<string, unknown>): boolean {
+export function needsContentUrl(context: Record<string, unknown>): boolean {
   return isS3Stored(context);
 }
 

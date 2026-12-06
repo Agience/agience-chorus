@@ -2,16 +2,18 @@
 import { useState, useEffect, useMemo, useContext } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../ui/dialog';
 import { FolderOpen, Plus, Search, Check, Minus } from 'lucide-react';
-import { listCollections, createCollection } from '../../api/collections';
+import { listPlaces, createCollection } from '../../api/collections';
 import { CollectionResponse } from '../../api/types';
 import { COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE } from '@/utils/content-type';
 import { useSearchChoices, inFoundOrder } from '@/hooks/useSearchChoices';
 import { useWorkspaces } from '../../hooks/useWorkspaces';
 import { AuthContext } from '../../context/auth/AuthContext';
-import toast from 'react-hot-toast';
+import { toast } from 'sonner';
 import { formatDay } from '@/utils/dates';
+import { safeParseArtifactContext } from '@/utils/artifactContext';
+import { announceArtifactChange } from '@/constants/strings';
 import CollectionPlace from '@/components/common/CollectionPlace';
-import { addToSet, keySet, keyedNotIn, removeFromSet, toggleInSet } from '@/display-state/lists';
+import { addToSet, keySet, removeFromSet, sortedBy, toggleInSet } from '@/display-state/lists';
 
 interface CollectionPickerProps {
   /** Whether the dialog is open */
@@ -52,6 +54,10 @@ interface CollectionPickerProps {
  */
 const PICKED_TYPES = [COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE];
 
+/** Whether a listed place is a workspace, by the type the listing gives it. */
+const isWorkspace = (c: CollectionResponse) =>
+  (c.content_type ?? safeParseArtifactContext(c.context).content_type) === WORKSPACE_CONTENT_TYPE;
+
 export function CollectionPicker({
   open,
   onClose,
@@ -63,6 +69,7 @@ export function CollectionPicker({
 }: CollectionPickerProps) {
   const [collections, setCollections] = useState<CollectionResponse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selected, setSelected] = useState(() => keySet(selectedCollectionIds));
   // Mixed collections the person set to "none": removed from the selection's members on confirm.
@@ -71,7 +78,6 @@ export function CollectionPicker({
   const [isCreating, setIsCreating] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState('');
   const { activeWorkspaceId } = useWorkspaces();
-  const [workspaceIds, setWorkspaceIds] = useState(() => keySet<string>());
   // Read directly, not `useAuth`: the picker opens outside a signed-in shell too (tests, previews).
   const user = useContext(AuthContext)?.user;
 
@@ -91,19 +97,16 @@ export function CollectionPicker({
   const loadCollections = async () => {
     try {
       setLoading(true);
-      // The picker exists to assign artifacts into a collection, so list only
-      // collections the caller can add to ('create'). Read-only platform
-      // collections are excluded server-side — they are not assignable.
-      // Workspaces hold artifacts as collections do, so they are offered too, after the
-      // collections and marked as workspaces (BUG-014, 2026-11-10: a workspace could not be chosen).
-      const [data, workspaces] = await Promise.all([
-        listCollections('create'),
-        listCollections('create', WORKSPACE_CONTENT_TYPE).catch(() => [] as CollectionResponse[]),
-      ]);
-      setWorkspaceIds(keySet(workspaces.map(w => String(w.id))));
-      setCollections([...data, ...keyedNotIn(workspaces, w => w.id, data.map(c => c.id))]);
+      setLoadFailed(false);
+      // The picker exists to assign artifacts into a collection, so it lists only what the
+      // caller can add to ('create'): read-only platform collections are left out by Mantle.
+      // Workspaces hold artifacts as collections do, so the one listing offers them too, after
+      // the collections and marked as workspaces.
+      const listed = await listPlaces('create');
+      setCollections(sortedBy(listed, c => (isWorkspace(c) ? 1 : 0)));
     } catch (error) {
       console.error('Failed to load collections:', error);
+      setLoadFailed(true);
       toast.error('Failed to load collections');
     } finally {
       setLoading(false);
@@ -153,10 +156,12 @@ export function CollectionPicker({
       }, activeWorkspaceId || undefined);
       
       toast.success(`Created collection "${newCollection.name}"`);
-      
-      // Add to list and select it
-      setCollections([...collections, newCollection]);
-      setSelected(keySet([newCollection.id]));
+      // Said as every created artifact is, so the sidebar and every list show it at once.
+      announceArtifactChange({ ...newCollection, id: String(newCollection.id), content_type: COLLECTION_CONTENT_TYPE });
+
+      // Listed and ticked; with multiple selection the other ticks stay.
+      setCollections(prev => [...prev, newCollection]);
+      setSelected(prev => (multiple ? addToSet(prev, newCollection.id) : keySet([newCollection.id])));
       setIsCreating(false);
       setNewCollectionName('');
     } catch (error) {
@@ -204,8 +209,9 @@ export function CollectionPicker({
           ) : filteredCollections.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-40 text-center px-4">
               <FolderOpen className="w-12 h-12 text-gray-300 mb-2" />
-              <p className="text-sm text-gray-500">
-                {searchQuery ? 'No collections match your search' : 'No collections yet'}
+              <p className="text-sm text-gray-500" role={loadFailed ? 'alert' : undefined}>
+                {loadFailed ? 'Could not load your collections'
+                  : searchQuery ? 'No collections match your search' : 'No collections yet'}
               </p>
               <button
                 onClick={() => setIsCreating(true)}
@@ -250,7 +256,7 @@ export function CollectionPicker({
                             <h3 className="font-medium text-gray-900 truncate">
                               {collection.name}
                             </h3>
-                            {workspaceIds.has(String(collection.id)) && (
+                            {isWorkspace(collection) && (
                               <span className="flex-shrink-0 rounded bg-purple-50 px-1.5 text-xs text-purple-700">
                                 {/* Two workspaces of one name told apart (BUG-042): whose it is. */}
                                 {user?.id && collection.created_by && String(collection.created_by) !== String(user.id)
@@ -258,7 +264,7 @@ export function CollectionPicker({
                               </span>
                             )}
                           </div>
-                          {!workspaceIds.has(String(collection.id)) && (
+                          {!isWorkspace(collection) && (
                             <CollectionPlace collection={collection} withDate={false}
                                              className="block text-xs text-gray-600 mt-0.5 truncate" />
                           )}

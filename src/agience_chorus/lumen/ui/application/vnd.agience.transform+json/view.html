@@ -493,12 +493,11 @@ $('addStep').onclick = async () => {
 function unwrap(o) {
   if (!o || typeof o !== 'object' || !Array.isArray(o.content)) return o;
   const text = (o.content[0] && o.content[0].text) || '';
-  if (o.isError) throw new Error(text || 'the tool reported an error');
-  try {
-    const j = JSON.parse(text);
-    if (j && typeof j === 'object' && j.error) throw new Error(j.error);
-    return j;
-  } catch (e) { if (e instanceof SyntaxError) return text; throw e; }
+  let j;
+  try { j = JSON.parse(text); } catch (e) { j = undefined; }
+  const said = j && typeof j === 'object' ? (j.error || (o.isError && j.reason)) : '';
+  if (said || o.isError) throw new Error(said || text || 'the tool reported an error');
+  return j === undefined ? text : j;
 }
 
 $('run').onclick = async () => {

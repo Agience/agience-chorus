@@ -22,6 +22,7 @@ vi.mock('@/hooks/useWorkspace', () => ({
     ],
     displayedArtifacts: [],
     updateArtifact: vi.fn(),
+    readVersion: async () => ({ etag: '' }),
   }),
 }));
 
@@ -79,7 +80,6 @@ vi.mock('@/hooks/useDebouncedSave', () => ({
 }));
 
 vi.mock('@/api/collections', () => ({
-  addArtifactToCollection: vi.fn(),
 }));
 
 describe('FloatingCardWindow', () => {

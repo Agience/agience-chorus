@@ -64,7 +64,7 @@ import os
 from typing import Optional
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from agience_chorus._tool_errors import PersonaMCP
 
 log = logging.getLogger("agience-server-astra")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s - %(name)s - %(message)s")
@@ -297,7 +297,7 @@ def _derive_text_title(title: Optional[str], context: dict) -> str:
     return f"{base} Text"
 
 
-mcp = FastMCP(
+mcp = PersonaMCP(
     "agience-server-astra",
     instructions=(
         "You are Astra, the Agience ingestion, validation, and indexing server. "
@@ -763,6 +763,15 @@ def _stored_record(context: dict, text: str) -> dict | None:
     return None
 
 
+def _response_detail(resp: httpx.Response) -> str:
+    """What a refused response says about why: its `detail`, else the start of its body."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return resp.text[:300]
+    return str(body.get("detail", body))[:300] if isinstance(body, dict) else str(body)[:300]
+
+
 @mcp.tool(description="Write a document's text and keep its authorship record: each span of the text keeps "
                       "whether it was typed, pasted (and from where) or written by an operator. The origin is "
                       "taken from the credential that makes the write. Fails on a stale If-Match.")
@@ -785,8 +794,12 @@ async def write_document(
         operator, model, prompt: Set by an operator writing the text; a caller can only declare a write as an
             operator's, never as typed.
 
-    Returns JSON: {"status": "ok", "etag": str, "context": {...}, "summary": {...}}, where context is the stored
-    context with its new record, or {"status": "conflict", "etag": current}.
+    Returns JSON: {"status": "ok", "etag": str, "authorship": {...}, "summary": {...}}, where authorship is the
+    new record for the caller to keep in the artifact's context, or {"status": "conflict", "etag": current}.
+
+    The write carries the content alone. Astra reads as a narrowed delegation, which is not shown the
+    person's sealed context keys (the title among them), so a context rebuilt from its read would erase
+    them; the person's own copy holds the whole context, and the editor stores the record with it.
     """
     try:
         ranges = [(int(a), int(b), dict(src)) for a, b, src in json.loads(pastes or "[]")]
@@ -804,17 +817,18 @@ async def write_document(
                                          _write_origin(operator, model, prompt), ranges)
     except ValueError as exc:
         return json.dumps({"status": "error", "reason": str(exc)})
-    context = {**context, "authorship": {"record": record, "text_hash": _authorship.version_hash(content)}}
+    authorship = {"record": record, "text_hash": _authorship.version_hash(content)}
     headers = {**_require_user_headers(), **({"If-Match": etag} if etag else {})}
     async with httpx.AsyncClient() as client:
         resp = await client.patch(artifact_url(MANTLE_URI, artifact_id), headers=headers,
-                                  json={"context": json.dumps(context), "content": content}, timeout=30)
+                                  json={"content": content}, timeout=30)
     if resp.status_code == 412:
         return json.dumps({"status": "conflict", "etag": resp.headers.get("ETag")})
     if resp.status_code >= 400:
-        return json.dumps({"status": "error", "reason": f"failed to write the document: {resp.status_code}"})
+        return json.dumps({"status": "error", "reason": f"failed to write the document: {resp.status_code}",
+                           "detail": _response_detail(resp)})
     return json.dumps({"status": "ok", "artifact_id": artifact_id, "etag": resp.headers.get("ETag"),
-                       "context": context, "summary": _authorship.summary(record, content)})
+                       "authorship": authorship, "summary": _authorship.summary(record, content)})
 
 
 @mcp.tool(description="Check the claim 'original human content, no AI' against a document's authorship record. "

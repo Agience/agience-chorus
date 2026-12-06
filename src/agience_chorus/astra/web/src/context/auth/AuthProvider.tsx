@@ -62,7 +62,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     console.log('[AuthProvider] token effect — fetching /auth/userinfo');
     get<User>('/auth/userinfo', { signal: controller.signal })
       .then((res) => {
-        console.log('[AuthProvider] /auth/userinfo OK — user:', res?.email ?? res?.name ?? 'unknown');
+        console.log('[AuthProvider] /auth/userinfo OK');
         setUser(res);
         setIsAuthenticated(true);
       })

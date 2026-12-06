@@ -50,7 +50,7 @@ import pathlib
 from typing import Any, Optional
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from agience_chorus._tool_errors import PersonaMCP
 
 # No azure_search adapter: Azure Cognitive Search is semantic-search-as-a-service
 # backed by hosted trained models (no-models rule).
@@ -184,7 +184,7 @@ def register(register_fn) -> bool:
     )
 
 
-mcp = FastMCP(
+mcp = PersonaMCP(
     "agience-server-sage",
     instructions=(
         "You are connected to Sage, the Agience research and retrieval server. "

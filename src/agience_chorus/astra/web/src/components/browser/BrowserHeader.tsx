@@ -6,6 +6,7 @@ import type { ViewChoices } from '../../api/collections';
 import { saveView } from '../../api/savedViews';
 
 import { useWorkspaces } from '../../hooks/useWorkspaces';
+import { allows } from '@/utils/artifact-permissions';
 import { usePreferences } from '../../hooks/usePreferences';
 import { useCompactWhenTight } from '../../hooks/useCompactWhenTight';
 import { workspaceLabels } from '@/utils/workspaceLabels';
@@ -106,6 +107,8 @@ export default function BrowserHeader({
   );
 
   const hasActiveWorkspace = activeSource?.type === 'workspace' && Boolean(activeWorkspace?.id);
+  // New artifact and Upload each add to the open workspace, which Mantle allows as `create`.
+  const canAddHere = hasActiveWorkspace && allows(activeWorkspace, 'create');
 
   // When the tab strip scrolls, the open workspace's tab stays in view.
   const activeTabId = activeWorkspace?.id;
@@ -156,14 +159,21 @@ export default function BrowserHeader({
     setEditingName('');
   };
 
-  // Arrow keys, Home and End move between the workspace tabs; Tab leaves the bar.
+  // Arrow keys, Home and End move between the workspace tabs; Delete closes the focused tab; Tab
+  // leaves the bar. The tab list holds only tabs, so each tab's close button is for the pointer and
+  // Delete is its keyboard way.
   const moveTabFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Delete'];
     if (!keys.includes(event.key)) return;
     const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
     const at = tabs.indexOf(document.activeElement as HTMLElement);
     if (at < 0 || tabs.length === 0) return;
     event.preventDefault();
+    if (event.key === 'Delete') {
+      const id = tabs[at].dataset.workspaceId;
+      if (id) handleCloseTab(id);
+      return;
+    }
     const next = event.key === 'Home' ? 0
       : event.key === 'End' ? tabs.length - 1
       : (at + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
@@ -261,6 +271,7 @@ export default function BrowserHeader({
                       role="tab"
                       data-workspace-id={workspace.id}
                       aria-selected={isActive}
+                      aria-keyshortcuts="Delete"
                       tabIndex={isActive || (!activeWorkspace && workspace === visibleWorkspaces[0]) ? 0 : -1}
                       onClick={() => handleTabClick(workspace.id)}
                       onDoubleClick={() => handleStartRename(workspace.id, workspace.name)}
@@ -278,6 +289,8 @@ export default function BrowserHeader({
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); handleCloseTab(workspace.id); }}
+                    tabIndex={-1}
+                    aria-hidden="true"
                     className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 inline-flex items-center justify-center rounded border border-gray-200 bg-white text-gray-500 transition-none hover:text-gray-700 hover:border-gray-300"
                     title="Close tab"
                     aria-label={`Close ${labels.get(workspace.id) ?? workspace.name}`}
@@ -335,7 +348,7 @@ export default function BrowserHeader({
         <div ref={actionsRef} className="flex flex-shrink-0 items-center gap-2 ml-2 sm:ml-4">
           {/* New artifact in the open workspace. It carries a label so it never reads as the tab
               bar's dashed "+", which creates a workspace. */}
-          {!isShowingSearchResults && hasActiveWorkspace && (
+          {!isShowingSearchResults && canAddHere && (
             <button
               onClick={onNewArtifact}
               className="h-10 px-3 inline-flex items-center gap-1.5 rounded bg-purple-600 text-white text-sm font-medium hover:bg-purple-700"
@@ -349,7 +362,7 @@ export default function BrowserHeader({
 
           {/* Upload: the same as dropping files on the workspace, for whoever cannot drag (a phone,
               a keyboard). On a phone the picker offers the camera. */}
-          {!isShowingSearchResults && hasActiveWorkspace && onUploadFiles && (
+          {!isShowingSearchResults && canAddHere && onUploadFiles && (
             <>
               <button
                 onClick={() => fileInputRef.current?.click()}

@@ -5,6 +5,13 @@ import { Artifact } from './workspace.types';
 import { ArtifactCreate } from '../../api/types';
 
 
+/** The version one editor's copy of an artifact was read at. Each editor holds its own: a save
+ * sends `etag` as If-Match and moves it to the saved version, and a save made from an older version
+ * is refused with the newer artifact shown. */
+export interface ArtifactVersion {
+  etag: string;
+}
+
 export interface WorkspaceContextType {
   artifacts: Artifact[];
   /** Currently displayed artifacts in the center panel (may be workspace, collection, or search results) */
@@ -25,11 +32,17 @@ export interface WorkspaceContextType {
   /** Merge fields into an artifact in local state only; sends nothing to the server. */
   patchArtifactLocally: (artifact: Partial<Artifact>) => void;
   createArtifact: (artifact: ArtifactCreate, insertIndex?: number) => Promise<Artifact | null>;
-  /** Resolves true once the store has the change; false when it was refused, after a toast says so. */
-  updateArtifact: (artifact: Partial<Artifact>) => Promise<boolean>;
+  /** Read the artifact as it is now into local state, with the version an editor holds while it edits. */
+  readVersion: (id: string) => Promise<ArtifactVersion>;
+  /** Resolves true once the store has the change; false when it was refused, after a toast says so.
+   * With `version`, the save is made only from that version; refused, the newer artifact is shown.
+   * `announce: false` skips an archive's Undo toast (a bulk caller announces once). */
+  updateArtifact: (artifact: Partial<Artifact>, version?: ArtifactVersion,
+    options?: { announce?: boolean }) => Promise<boolean>;
   /** Save a document's text through Astra, which keeps its authorship record; `pastes` is the JSON list of
-   * pasted ranges. Resolves to the stored context, or null when the save was refused, after a toast says why. */
-  writeDocument: (id: string, content: string, pastes: string) => Promise<string | null>;
+   * pasted ranges. Resolves to the stored context, or null when the save was refused, after a toast says why.
+   * With `version`, the save is made only from that version; refused, the newer artifact is shown. */
+  writeDocument: (id: string, content: string, pastes: string, version?: ArtifactVersion) => Promise<string | null>;
   /** Unlink the artifact from the active workspace. */
   removeArtifact: (id: string) => Promise<void>;
   /** Move the artifact to Trash, restorable for 30 days; `announce: false` skips the Undo toast
@@ -37,6 +50,8 @@ export interface WorkspaceContextType {
   deleteArtifact: (id: string, options?: { announce?: boolean }) => Promise<boolean>;
   /** Say that `ids` moved to Trash (`what` names them), with Undo and View Trash. */
   announceTrashed: (ids: string[], what: string) => void;
+  /** Say that `ids` were archived (`what` names them), with one Undo that restores them all. */
+  announceArchived: (ids: string[], what: string) => void;
   /** Delete the artifact for good. Resolves false when the server refuses. */
   discardArtifact: (id: string) => Promise<boolean>;
   refreshArtifacts: (workspaceId: string) => Promise<void>;

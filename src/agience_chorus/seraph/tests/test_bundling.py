@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -64,6 +65,33 @@ def _shipped() -> dict:
     return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in BUNDLES.glob("*.json")}
 
 
+#: The command that rebuilds one group; the CLI stays in observe.
+REBUILD = "python agience-observe/build_bundles.py %s"
+
+
+def _source_sha(root: pathlib.Path, rel: str) -> str:
+    """The last commit that touched a declared module, short form, from its own repo."""
+    repo, _, path = rel.partition("/")
+    out = subprocess.run(["git", "-C", str(root / repo), "log", "-1", "--format=%h", "--", path],
+                         capture_output=True, text=True)
+    return out.stdout.strip() or "uncommitted"
+
+
+def _stale_report(root: pathlib.Path, produced: dict, shipped: dict, groups) -> str:
+    """One line per stale group: the bundle, each module whose text moved (its source path and
+    sha), and the command that rebuilds that group."""
+    spec = json.loads((root / bundling.SPEC_NAME).read_text(encoding="utf-8"))
+    lines = []
+    for g in sorted(groups):
+        now = produced.get(g, {}).get("modules", {})
+        was = shipped.get(g, {}).get("modules", {})
+        mods = ["%s (%s at %s)" % (n, spec[g]["modules"][n], _source_sha(root, spec[g]["modules"][n]))
+                for n in sorted(set(now) | set(was)) if now.get(n) != was.get(n)]
+        lines.append("bundle %s is STALE: module %s. Rebuild it: %s"
+                     % (g, ", ".join(mods) or "text unchanged, another field moved", REBUILD % g))
+    return "; ".join(lines)
+
+
 # ── the equivalence ──────────────────────────────────────────────────────────────────────────
 def test_the_tekton_reproduces_every_shipped_payload_BYTE_FOR_BYTE():
     """The one that matters: the organon+tekton must reproduce every shipped payload exactly, byte
@@ -80,7 +108,7 @@ def test_the_tekton_reproduces_every_shipped_payload_BYTE_FOR_BYTE():
         "the produced groups differ from the shipped ones: %s vs %s"
         % (sorted(produced), sorted(shipped)))
     differing = [g for g in sorted(shipped) if produced[g] != shipped[g]]
-    assert not differing, "produced payload differs from the shipped one for: %s" % differing
+    assert not differing, _stale_report(WORKSPACE, produced, shipped, differing)
 
 
 def test_the_sha_comes_from_PRISMS_canonical_form_not_a_local_definition():
@@ -168,9 +196,41 @@ def test_the_tekton_reports_the_shipped_payloads_as_CURRENT():
     Fails if a chorus module is edited without the bundle rebuilt — this goes red and names it.
     """
     got = bundling.bundle_condense_handler(str(WORKSPACE))({})
-    assert got["moved"] == [], (
-        "shipped payload(s) no longer match chorus source: %s — raise the condense NEED with "
-        "{'land': True}" % got["moved"])
+    if got["moved"]:
+        produced = {b["group"]: b for b in
+                    bundling.condense(bundling.observe(str(WORKSPACE), groups=got["moved"]))}
+        pytest.fail(_stale_report(WORKSPACE, produced, _shipped(), got["moved"]))
+
+
+def test_a_STALE_payload_names_the_bundle_its_module_and_the_rebuild_command():
+    """A shipped payload behind its source, in a temp tree: the report names the group, the module,
+    its source path and sha, and the command that rebuilds that group.
+
+    Fails if a stale bundle reads only as a group name, leaving the reader to find what moved.
+    """
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        root = pathlib.Path(d)
+        seraph = root / "agience-chorus" / "src" / "agience_chorus" / "seraph"
+        seraph.mkdir(parents=True)
+        shutil.copy(SERAPH / "bundle_spec.json", seraph / "bundle_spec.json")
+        shutil.copy(SERAPH / "bundling.py", seraph / "bundling.py")
+        need = {"groups": ["bundling"]}
+        bundling.bundle_condense_handler(str(root))(dict(need, land=True))
+        with open(seraph / "bundling.py", "a", encoding="utf-8") as f:
+            f.write("# behind the shipped payload\n")
+        got = bundling.bundle_condense_handler(str(root))(need)
+        assert got["moved"] == ["bundling"], got
+        produced = {b["group"]: b for b in
+                    bundling.condense(bundling.observe(str(root), groups=["bundling"]))}
+        shipped = {"bundling": json.loads(
+            (root / bundling.SHIPPED_DIR / "bundling.json").read_text(encoding="utf-8"))}
+        msg = _stale_report(root, produced, shipped, got["moved"])
+        rel = json.loads((seraph / "bundle_spec.json").read_text(encoding="utf-8"))
+        rel = rel["bundling"]["modules"]["bundling"]
+        for part in ("bundle bundling", "module bundling", rel, "uncommitted", REBUILD % "bundling"):
+            assert part in msg, (part, msg)
 
 
 def test_LANDING_is_explicit_and_writes_the_same_bytes():

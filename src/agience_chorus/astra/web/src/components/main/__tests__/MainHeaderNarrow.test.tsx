@@ -7,8 +7,9 @@ vi.mock('../../../hooks/useAuth', () => ({
   useAuth: () => ({ user: { name: 'A', email: 'a@example.invalid' }, logout: vi.fn() }),
 }));
 vi.mock('../../../hooks/useWorkspace', () => ({ useWorkspace: () => ({ createArtifact: vi.fn() }) }));
+let allowed = ['read', 'share'];
 vi.mock('@/hooks/useWorkspaces', () => ({
-  useWorkspaces: () => ({ activeWorkspaceId: 'ws-1', workspaces: [{ id: 'ws-1', name: 'Pilot' }] }),
+  useWorkspaces: () => ({ activeWorkspaceId: 'ws-1', workspaces: [{ id: 'ws-1', name: 'Pilot', allowed_actions: allowed }] }),
 }));
 vi.mock('@/hooks/useUpgradePrompt', () => ({ useUpgradePrompt: () => {} }));
 vi.mock('../../modals/SettingsModal', () => ({ default: () => null }));
@@ -34,6 +35,19 @@ describe('MainHeader — narrow', () => {
     // The folded icons are not in the bar itself.
     expect(screen.queryByTitle('User Menu')).toBeNull();
     expect(screen.queryByTitle('Trash')).toBeNull();
+  });
+
+  it('offers a Viewer no Share workspace, narrow or wide (BUG-076)', () => {
+    allowed = ['read'];
+    try {
+      const { unmount } = render(<MemoryRouter><HeaderBar activeSource={null} narrowPanel="right" onNarrowPanelChange={() => {}} /></MemoryRouter>);
+      expect(screen.queryByRole('button', { name: 'Share workspace' })).toBeNull();
+      unmount();
+      render(<MemoryRouter><HeaderBar activeSource={null} /></MemoryRouter>);
+      expect(screen.queryByRole('button', { name: 'Share workspace' })).toBeNull();
+    } finally {
+      allowed = ['read', 'share'];
+    }
   });
 
   it('wide layout has no panel switch', () => {

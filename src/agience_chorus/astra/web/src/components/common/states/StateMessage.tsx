@@ -50,6 +50,7 @@ export function StateMessage({
         alignmentClasses,
         className,
       )}
+      role={variant === 'error' ? 'alert' : undefined}
       aria-live={variant === 'loading' ? 'polite' : undefined}
     >
       {derivedIcon}

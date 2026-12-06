@@ -12,9 +12,24 @@ const MANTLE_URI = getRuntimeConfig().mantleUri || 'http://localhost:8082';
 const ORIGIN_URI = getRuntimeConfig().originUri;
 const CRYSTAL_URI = getRuntimeConfig().crystalUri;
 
+/** How long the page waits for a read before it stops: no indefinite hang on a lost server. */
+export const READ_TIMEOUT_MS = 10000;
+/** How long it waits for a write, which waits on the authority's co-signature too. A call's own
+ *  `timeout` other than the read's wins. A write that still outlasts it may yet be made
+ *  (`isTimeout`). */
+export const WRITE_TIMEOUT_MS = 30000;
+
+/** Whether a call failed because the page stopped waiting, not because the server answered: a
+ *  write it sent may have been made all the same. */
+export function isTimeout(err: unknown): boolean {
+  const e = err as { code?: unknown; response?: unknown } | null;
+  return !!e && typeof e === 'object' && !e.response
+    && (e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT');
+}
+
 const api = axios.create({
   baseURL: MANTLE_URI,
-  timeout: 10000, // 10s — prevents indefinite hangs on server disconnect
+  timeout: READ_TIMEOUT_MS,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -94,6 +109,10 @@ function isCrystalOpPath(url: string): boolean {
 // merged in and matches no rule here, so it keeps it.
 api.interceptors.request.use(async config => {
   const url = config.url || '';
+  const method = String(config.method || 'get').toLowerCase();
+  if (method !== 'get' && method !== 'head' && config.timeout === READ_TIMEOUT_MS) {
+    config.timeout = WRITE_TIMEOUT_MS;
+  }
   const toCrystal = !isOriginAuthPath(url) &&
     (isCrystalOpPath(url) || isCrystalTypePath(url) || isCrystalPersonaPath(url));
   if (isOriginAuthPath(url)) {

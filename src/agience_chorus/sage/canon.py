@@ -228,8 +228,8 @@ def canon_artifacts(root: str, *, author: str = "sage-canon") -> List[Dict[str, 
                 # ── PROVENANCE (rides in the doc JSON, round-trips via get_artifact) ──
                 "knowledge": CANON_KNOWLEDGE, "source_path": source,
                 "license": CANON_LICENSE, "citation": cit,
-                # MEMBERSHIP — the pharos folder this doc lives in. `collection_id` +
-                # `collections` are the two names `mantle.shard.curate._memberships` reads.
+                # MEMBERSHIP — the pharos folder this doc lives in, under both names a
+                # reader takes it by: `collection_id` and `collections`.
                 "collection_id": _collection_of(source),
                 "collections": [_collection_of(source)],
                 "doc_stem": stem,

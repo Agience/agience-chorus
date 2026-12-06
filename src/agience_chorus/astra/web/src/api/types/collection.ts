@@ -22,6 +22,8 @@ export interface CollectionResponse {
   modified_time: string;  // ISO datetime
   /** The collection that holds this one, when the stored artifact names it. */
   collection_id?: string | null;
+  /** The stored type: a collection's, or a workspace's where a listing offers both. */
+  content_type?: string;
   /** Holds the title (`context.title`); Mantle answers `name` as that title. */
   context?: unknown;
   /** The actions Mantle allows the caller on it; the Facet offers only these. */

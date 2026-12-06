@@ -5,13 +5,12 @@
  * When content is empty or trivial, shows a friendly summary of available context
  * metadata (description, type, tags) instead of a blank / broken display.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ContentRenderer } from '@/components/preview/ContentRenderer';
 import type { Artifact } from '@/context/workspace/workspace.types';
-import { useWorkspaces } from '@/hooks/useWorkspaces';
 import { getContentType } from '@/registry/content-types';
 import type { ViewMode, ViewState } from '@/registry/content-types';
-import { needsContentUrl, resolveArtifactContentUrl } from '@/utils/artifactDownload';
+import { useArtifactContentUrl } from '@/content-types/_shared/useArtifactContentUrl';
 import { getContextContentType, safeParseArtifactContext } from '@/utils/artifactContext';
 import { textEntries } from '@/display-state/lists';
 
@@ -30,7 +29,6 @@ export default function DefaultViewer({
   state?: ViewState;
   onOpenCollection?: (collectionId: string) => void;
 }) {
-  const { activeWorkspaceId } = useWorkspaces();
   const parsedContext = useMemo(() => safeParseArtifactContext(artifact.context), [artifact.context]);
   const contentType = useMemo(() => getContentType(artifact), [artifact]);
   const mime = useMemo(
@@ -45,33 +43,8 @@ export default function DefaultViewer({
     () => (typeof parsedContext.uri === 'string' ? parsedContext.uri : undefined),
     [parsedContext]
   );
-  const [signedUrl, setSignedUrl] = useState<string | undefined>(undefined);
-
-  const shouldFetchUrl = needsContentUrl(mime, parsedContext);
-
-  useEffect(() => {
-    if (!shouldFetchUrl) {
-      setSignedUrl(undefined);
-      return;
-    }
-    if (rawUri && /^https?:\/\//i.test(rawUri)) {
-      setSignedUrl(undefined);
-      return;
-    }
-
-    let cancelled = false;
-    resolveArtifactContentUrl(artifact, activeWorkspaceId ?? undefined)
-      .then((url) => {
-        if (!cancelled) setSignedUrl(url);
-      })
-      .catch(() => {
-        if (!cancelled) setSignedUrl(undefined);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkspaceId, artifact, shouldFetchUrl, rawUri]);
+  const stored = useArtifactContentUrl(artifact, parsedContext, rawUri);
+  const shouldFetchUrl = stored.needed;
 
   const displayContent = artifact.content ?? '';
 
@@ -93,7 +66,8 @@ export default function DefaultViewer({
             content={displayContent}
             mime={mime}
             filename={filename}
-            uri={signedUrl ?? rawUri}
+            uri={stored.url ?? rawUri}
+            error={stored.failed ? 'The content could not be loaded.' : undefined}
           />
         </div>
       </div>

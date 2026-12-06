@@ -4,14 +4,17 @@ import { toast } from 'sonner';
 
 import CardGrid from '@/components/common/CardGrid';
 import CardList from '@/components/common/CardList';
-import { addArtifactToCollection, changeMemberships, listCollectionArtifacts, subscribeCollectionEvents, type MembershipItem } from '@/api/collections';
+import { changeMemberships, type MembershipItem } from '@/api/collections';
+import { addToContainer } from '@/api/artifacts';
 import { CollectionPicker } from '@/components/modals/CollectionPicker';
+import { ErrorState } from '@/components/common/states';
 import { AGIENCE_DRAG_CONTENT_TYPE, getDroppedArtifactIds } from '@/dnd/agienceDrag';
 import { useWorkspace } from '@/hooks/useWorkspace';
+import { useContainerMembers } from '@/hooks/useContainerMembers';
 import type { Artifact } from '@/context/workspace/workspace.types';
-import type { CardRemoveMode } from '@/utils/artifact-permissions';
+import { allows, type CardRemoveMode } from '@/utils/artifact-permissions';
 import { useConfirm } from '@/context/dialog/useConfirm';
-import { ARTIFACT_CHANGED_EVENT, BUTTON_LABELS, CARD_CONFIRM, MEMBERSHIP_CHANGED_EVENT, changeOf, containerOf } from '@/constants/strings';
+import { BUTTON_LABELS, CARD_CONFIRM } from '@/constants/strings';
 import { addArtifactToWorkspace } from '@/api/workspaces';
 import CardTypePickerDialog from '@/components/browser/CardTypePickerDialog';
 import { getContentTypeById } from '@/registry/content-types';
@@ -19,6 +22,7 @@ import { artifactTitle, safeParseArtifactContext } from '@/utils/artifactContext
 import { WORKSPACE_CONTENT_TYPE } from '@/utils/content-type';
 import { errorDetail } from '@/utils/errorDetail';
 import { announceRemoval } from '@/utils/removal';
+import { addArtifactsToCollection } from '@/utils/addToCollection';
 import { keyList, withoutKey } from '@/display-state/lists';
 
 type CollectionViewMode = 'grid' | 'list';
@@ -106,10 +110,16 @@ export default function CollectionArtifactViewer({
     return () => { live = false; };
   }, [assignFor]);
 
-  const [memberItems, setMemberItems] = useState<Artifact[]>([]);
+  // The members are what Mantle lists for this container, kept current by its events.
+  const {
+    members: memberItems,
+    setMembers: setMemberItems,
+    loading: isLoading,
+    error: loadError,
+    reload: reloadArtifacts,
+  } = useContainerMembers(collectionId);
   const memberItemsRef = useRef<Artifact[]>(memberItems);
   memberItemsRef.current = memberItems;
-  const [isLoading, setIsLoading] = useState(false);
   const [viewMode, setViewMode] = useState<CollectionViewMode>(mode === 'list' ? 'list' : 'grid');
   const [dropActive, setDropActive] = useState(false);
 
@@ -117,90 +127,6 @@ export default function CollectionArtifactViewer({
     setViewMode(mode === 'list' ? 'list' : 'grid');
   }, [mode]);
 
-  const reloadArtifacts = useCallback(async () => {
-    if (!collectionId) {
-      setMemberItems([]);
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const next = await listCollectionArtifacts(collectionId);
-      setMemberItems(next as Artifact[]);
-    } catch (error) {
-      console.error('Failed to load collection artifacts:', error);
-      setMemberItems([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [collectionId]);
-
-  useEffect(() => {
-    void reloadArtifacts();
-  }, [reloadArtifacts]);
-
-  // One change to a member: an archived one leaves the window, a listed one takes the change, and a
-  // live one not listed (a restore) is read in with the rest.
-  const applyChange = useCallback((artifact: Artifact) => {
-    const aKey = String(artifact.root_id ?? artifact.id);
-    const listed = (c: Artifact) => String(c.root_id ?? c.id) === aKey || String(c.id) === String(artifact.id);
-    if (artifact.state === 'archived') {
-      setMemberItems(prev => withoutKey(prev, listed, true));
-      return;
-    }
-    if (!memberItemsRef.current.some(listed)) {
-      if (artifact.state === 'live') void reloadArtifacts();
-      return;
-    }
-    setMemberItems(prev => prev.map(c => (listed(c) ? { ...c, ...artifact } as Artifact : c)));
-  }, [reloadArtifacts]);
-
-  // Subscribe to real-time collection change events via SSE
-  useEffect(() => {
-    if (!collectionId) return;
-
-    const unsubscribe = subscribeCollectionEvents(collectionId, {
-      onArtifactCreated: (artifact) => {
-        setMemberItems(prev => {
-          const key = String((artifact as Artifact).root_id ?? artifact.id);
-          if (prev.some(c => String(c.root_id ?? c.id) === key)) return prev;
-          return [...prev, artifact as Artifact];
-        });
-      },
-      onArtifactUpdated: (artifact) => { applyChange(artifact as Artifact); },
-      onArtifactDeleted: (artifactId) => {
-        setMemberItems(prev => withoutKey(prev, c => c.root_id ?? c.id, artifactId));
-      },
-      onCollectionRefreshed: () => {
-        void reloadArtifacts();
-      },
-    });
-
-    return unsubscribe;
-  }, [collectionId, applyChange, reloadArtifacts]);
-
-  // A change saved anywhere in the app, as this window's members show it. 2026-10-23, a tester
-  // restored a note with this workspace's window open, and it appeared only after the window was
-  // closed and opened again; 2026-10-27, measured in a browser, a member edited in its own window
-  // kept its old title and preview here.
-  useEffect(() => {
-    const onChange = (e: Event) => {
-      const change = changeOf(e);
-      if (change) applyChange(change as unknown as Artifact);
-    };
-    window.addEventListener(ARTIFACT_CHANGED_EVENT, onChange);
-    return () => window.removeEventListener(ARTIFACT_CHANGED_EVENT, onChange);
-  }, [applyChange]);
-
-  // A membership saved anywhere in the app that names this container: Mantle lists the members again.
-  useEffect(() => {
-    if (!collectionId) return;
-    const onMembership = (e: Event) => { if (containerOf(e) === collectionId) void reloadArtifacts(); };
-    window.addEventListener(MEMBERSHIP_CHANGED_EVENT, onMembership);
-    return () => window.removeEventListener(MEMBERSHIP_CHANGED_EVENT, onMembership);
-  }, [collectionId, reloadArtifacts]);
-
-  // The members are what Mantle lists for this container.
   const items = memberItems;
 
   // Show where Mantle says an artifact is held, on the workspace store's copy and in this list.
@@ -211,7 +137,7 @@ export default function CollectionArtifactViewer({
       if (String(card.root_id ?? card.id ?? '') === now.root_id) patchArtifactLocally({ id: card.id, ...held });
     }
     setMemberItems(prev => prev.map(c => (String(c.root_id ?? c.id ?? '') === now.root_id ? { ...c, ...held } : c)));
-  }, [patchArtifactLocally, workspaceArtifacts]);
+  }, [patchArtifactLocally, setMemberItems, workspaceArtifacts]);
 
   // `mode === 'delete'` destroys the artifact (DELETE /artifacts/{id}) after a confirmation;
   // otherwise it is unlinked from this collection.
@@ -238,7 +164,7 @@ export default function CollectionArtifactViewer({
         announceRemoval({ id: now?.id ?? rootId, removed: true, container_id: collectionId,
           archived: answer.archived.length > 0 }, {
           from: `this ${noun}`,
-          relink: () => addArtifactToCollection(collectionId, rootId),
+          relink: () => addToContainer(collectionId, rootId),
           after: () => { void reloadArtifacts(); },
         });
         // The workspace store's copy shows what Mantle now says holds it.
@@ -251,7 +177,7 @@ export default function CollectionArtifactViewer({
       }
     }
     setMemberItems((prev) => withoutKey(prev, (candidate) => candidate.root_id ?? candidate.id ?? '', rootId));
-  }, [collectionId, dangerConfirm, deleteArtifact, noun, patchMemberships, reloadArtifacts]);
+  }, [collectionId, dangerConfirm, deleteArtifact, noun, patchMemberships, reloadArtifacts, setMemberItems]);
 
   // Create an artifact in this container: the picker the browser's "New artifact" uses, with the new
   // artifact homed here rather than in the active workspace.
@@ -283,11 +209,10 @@ export default function CollectionArtifactViewer({
     const versionIds = keyList(payload?.versionIds);
     const idsToAdd = withoutKey(versionIds.length > 0 ? versionIds : ids, (draggedId) => draggedId, collectionId);
 
-    for (const draggedId of idsToAdd) {
-      await addArtifactToCollection(collectionId, draggedId);
-    }
-    await reloadArtifacts();
-  }, [collectionId, reloadArtifacts]);
+    // One membership call; refusals are shown there. When the collection holds any of them, its
+    // membership announcement makes this view list its members again.
+    await addArtifactsToCollection(collectionId, idsToAdd);
+  }, [collectionId]);
 
   const handleDropIntoCollection = useCallback(async (dt: DataTransfer) => {
     if (!collectionId) return;
@@ -360,6 +285,7 @@ export default function CollectionArtifactViewer({
           <div className="text-xs text-gray-500">
             {isLoading ? 'Loading artifacts...' : `${items.length} artifact${items.length === 1 ? '' : 's'}`}
           </div>
+          {allows(artifact, 'create') && (
           <button
             type="button"
             onClick={() => setPickerOpen(true)}
@@ -369,6 +295,7 @@ export default function CollectionArtifactViewer({
             <Plus className="h-3.5 w-3.5" />
             New artifact
           </button>
+          )}
         </div>
         <div className="inline-flex items-center rounded-md border border-gray-300 bg-white p-0.5 shadow-sm">
           <button
@@ -391,7 +318,14 @@ export default function CollectionArtifactViewer({
       </div>
 
       <div className="flex-1 min-h-0">
-        {viewMode === 'grid' ? (
+        {loadError ? (
+          <ErrorState
+            title={`Could not load this ${noun}`}
+            description={loadError}
+            onRetry={() => { void reloadArtifacts(); }}
+            density="compact"
+          />
+        ) : viewMode === 'grid' ? (
           <div className="h-full overflow-auto px-4 py-4">
             <CardGrid
               artifacts={items}

@@ -4,7 +4,7 @@
   "inherits": [
     "application/json"
   ],
-  "description": "Agience Agent",
+  "description": "Agience Agent: works the items of one queue under one role. Its subscription delivers each item in the queue at least once, and its handler does one item. An item whose lease lapses while its handler runs is delivered again, so a handler is idempotent per item id: running it twice for one item leaves the same result as running it once. The agent names no model or vendor; the handler decides how an item is done.",
   "ui": {
     "label": "Agent",
     "icon": "cpu",
@@ -24,5 +24,59 @@
     "is_container": false,
     "creatable": true,
     "viewer": null
+  },
+  "context_schema": {
+    "title": {
+      "type": "string",
+      "mutable": true
+    },
+    "role": {
+      "type": "string",
+      "label": "Role",
+      "editor": "link",
+      "x-content-types": [
+        "application/vnd.agience.role+json"
+      ],
+      "description": "The Role the agent works under: every claim it makes on an item is made under this role.",
+      "mutable": true
+    },
+    "queue": {
+      "type": "string",
+      "label": "Queue",
+      "editor": "link",
+      "description": "The collection the agent works: each artifact in it is one item.",
+      "mutable": true
+    },
+    "subscription": {
+      "type": "string",
+      "label": "Subscription",
+      "editor": "link",
+      "x-content-types": [
+        "application/vnd.agience.subscription+json"
+      ],
+      "description": "The subscription whose filter is the queue. It delivers each item at least once.",
+      "mutable": true
+    },
+    "handler": {
+      "type": "string",
+      "label": "Handler",
+      "editor": "link",
+      "x-content-types": [
+        "application/vnd.agience.operator+json"
+      ],
+      "description": "The operator that does one item. Delivery is at least once, so the handler is idempotent per item id: an item whose lease lapses mid-run runs again.",
+      "mutable": true
+    },
+    "concurrency": {
+      "type": "integer",
+      "label": "Items at once",
+      "minimum": 1,
+      "description": "How many items the agent works at once: 1 by default, derived from the node's resource envelope, never set by hand.",
+      "mutable": false
+    },
+    "titles": {
+      "type": "object",
+      "description": "The titles of the linked artifacts as they were when picked, keyed by field (role, queue, subscription, handler). Shown, never read."
+    }
   }
 }

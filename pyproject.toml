@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agience-chorus"
-version = "0.5.5"
+version = "0.5.6"
 description = "Agience Chorus — the tekton standard library: operators by domain, and the host that serves them."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.11"
@@ -36,9 +36,13 @@ classifiers = [
 # and it has to be splittable: a file cannot say "stripe belongs to ophan". `requirements.txt` now
 # installs this package instead of restating it, so there is still one source of truth.
 dependencies = [
-    "mcp[cli]>=1.6.0,<2",
+    "mcp[cli]>=1.21,<2",
     "httpx>=0.27",
     "fastapi>=0.115",
+    # Not imported here, but fastapi's request telemetry passes `get_logger` its version and
+    # provider positionally, and opentelemetry-api 1.46 takes them by keyword only: every request
+    # through a fastapi that carries that telemetry raises TypeError against 1.46.
+    "opentelemetry-api<1.46",
     "starlette>=0.37",      # imported directly (aria's facet routes, sage) — not just via fastapi
     "uvicorn>=0.30",
     "cryptography>=42.0",

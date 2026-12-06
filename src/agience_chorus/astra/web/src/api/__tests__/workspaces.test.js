@@ -117,7 +117,7 @@ describe('api/workspaces', () => {
     post.mockResolvedValueOnce(body).mockResolvedValueOnce({ id: 'w-new', name: 'N' });
     const res = await createWorkspace({ name: 'N', description: 'D' });
     expect(post).toHaveBeenNthCalledWith(1, '/types/name', body);
-    expect(post).toHaveBeenNthCalledWith(2, '/artifacts', body);
+    expect(post).toHaveBeenNthCalledWith(2, '/artifacts', { ...body, create_key: expect.any(String) });
     expect(res.id).toBe('w-new');
   });
 
@@ -126,7 +126,7 @@ describe('api/workspaces', () => {
     post.mockResolvedValueOnce(named).mockResolvedValueOnce({ id: 'x' });
     await addArtifactToWorkspace('w1', { context: '{"content_type":"text/markdown"}' });
     expect(post).toHaveBeenNthCalledWith(1, '/types/name', { container_id: 'w1', context: '{"content_type":"text/markdown"}' });
-    expect(post).toHaveBeenNthCalledWith(2, '/artifacts', named);
+    expect(post).toHaveBeenNthCalledWith(2, '/artifacts', { ...named, create_key: expect.any(String) });
   });
 
   it('listWorkspaceArtifacts normalizes array response to { items }', async () => {

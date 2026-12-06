@@ -132,7 +132,8 @@ describe('MarkdownCardViewer', () => {
   };
 
   it('saves through write_document with the pasted range (FR-044)', async () => {
-    render(<MarkdownCardViewer artifact={md} state="edit" />);
+    const version = { etag: '"v1"' };
+    render(<MarkdownCardViewer artifact={md} state="edit" version={version} />);
     // A typed line, then a pasted one: only the pasted characters are in the range.
     shown.md = '# Title\n\nBody\n\nmine';
     act(() => hooks.onUpdate?.({ editor: fakeEditor }));
@@ -141,7 +142,7 @@ describe('MarkdownCardViewer', () => {
     act(() => hooks.onUpdate?.({ editor: fakeEditor }));
     await act(async () => { await hooks.onSave?.(shown.md); });
     expect(writeDocument).toHaveBeenCalledWith(
-      'markdown-1', shown.md, JSON.stringify([[19, 27, { app: 'clipboard' }]]),
+      'markdown-1', shown.md, JSON.stringify([[19, 27, { app: 'clipboard' }]]), version,
     );
   });
 

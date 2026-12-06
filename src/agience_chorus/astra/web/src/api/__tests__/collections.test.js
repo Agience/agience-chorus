@@ -27,7 +27,6 @@ import {
   listCollectionArtifacts,
   getCollectionArtifact,
   getCollectionArtifactContentUrl,
-  addArtifactToCollection,
   removeArtifactFromCollection,
   getCollectionArtifactsBatchGlobal,
 } from '../collections';
@@ -69,7 +68,7 @@ describe('api/collections', () => {
     post.mockResolvedValueOnce(body).mockResolvedValueOnce({ id: 'c-new', name: 'New', description: 'D' });
     const res = await createCollection({ name: 'New', description: 'D' });
     expect(post).toHaveBeenNthCalledWith(1, '/types/name', body);
-    expect(post).toHaveBeenNthCalledWith(2, '/artifacts', body);
+    expect(post).toHaveBeenNthCalledWith(2, '/artifacts', { ...body, create_key: expect.any(String) });
     expect(res.id).toBe('c-new');
   });
 
@@ -111,23 +110,29 @@ describe('api/collections', () => {
   });
 
   // Grants CRUD
-  // Review 12: grants are made, changed and revoked at Origin (`authorityGoesToOrigin.test.ts`).
-  it('createGrant sends nothing to Mantle', async () => {
-    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+  // A direct grant, to a person or an artifact, is made at Mantle on the person's proof
+  // (`grantsAreMadeAtMantleOnTheProof.test.ts`); Origin only proves the prepared entry.
+  it('a grant to an artifact is made at Mantle, Origin proving it', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ proof: 'p', expires_in: 60 }),
+                                                     { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
-    await createGrant('c1', { grantee_type: 'user', grantee_id: 'u-1', can_read: true });
-    expect(post).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    post.mockResolvedValueOnce({ grant_id: 'g-1', entry: { grant_id: 'g-1' } })
+      .mockResolvedValueOnce({ id: 'g-1' });
+    await createGrant('c1', { grantee_type: 'artifact', grantee_id: 'a-1', can_invoke: true });
+    expect(post.mock.calls.map((c) => c[0])).toEqual(['/grants/prepare', '/grants']);
+    expect(post.mock.calls[0][1]).toMatchObject({ grantee_type: 'artifact', can_invoke: true });
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/grant-proof$/);
     vi.unstubAllGlobals();
   });
 
-  it('listGrants reads Origin\'s own record, never Mantle\'s /grants (round 13)', async () => {
+  it('listGrants reads Origin\'s own record where Mantle lists nothing to the caller (B-5087)', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ grants: [
       { grant_id: 's1', grantee_id: 'u-1', grantee_type: 'user', actions: ['read'] }] }),
       { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
+    get.mockRejectedValueOnce(new Error('403'));
     const res = await listGrants('c1');
-    expect(get).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledWith('/grants?resource_id=c1');
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/auth\/me\/authority\/grants\?resource_id=c1$/);
     expect(res.map((g) => g.id)).toEqual(['s1']);
     vi.unstubAllGlobals();
@@ -172,13 +177,6 @@ describe('api/collections', () => {
     const res = await getCollectionArtifactContentUrl('c1', 'r1');
     expect(get).toHaveBeenCalledWith('/artifacts/r1/content-url');
     expect(res.url).toBe('https://cdn.example/file.pdf');
-  });
-
-  it('addArtifactToCollection calls POST /artifacts with container_id', async () => {
-    post.mockResolvedValueOnce({ id: 'v2', root_id: 'r1' });
-    const res = await addArtifactToCollection('c1', 'v1');
-    expect(post).toHaveBeenCalledWith('/artifacts', { container_id: 'c1', source_artifact_id: 'v1' });
-    expect(res.id).toBe('v2');
   });
 
   // ⛑ Audit M2 + M4, 2026-08-26: the container moved into the PATH and the verb became

@@ -9,6 +9,8 @@ import {
 import { Artifact } from '../../context/workspace/workspace.types';
 import { getStableArtifactId } from '@/utils/artifact-identifiers';
 import { dropOn } from '@/api/drops';
+import { refusalReasons } from '@/utils/dropRefusal';
+import { errorDetail } from '@/utils/errorDetail';
 import { toast } from 'sonner';
 import {
   ContextMenu,
@@ -30,6 +32,9 @@ import { useWorkspace } from '@/hooks/useWorkspace';
 import { formatDay } from '@/utils/dates';
 import { keyList } from '@/display-state/lists';
 type GridDragData = { ids?: string[]; rootIds?: string[]; versionIds?: string[] } | undefined;
+
+/** The share of a drop-zone card's width, on each side, that a reordering grid keeps for placing. */
+export const REORDER_EDGE = 0.2;
 
 function getDragStableId(
   artifact: Artifact,
@@ -129,6 +134,11 @@ function readUpload(context: unknown): UploadMeta | undefined {
     // ignore
   }
   return undefined;
+}
+
+/** An upload's progress (0 to 1) as a whole percent from 0 to 100. */
+function uploadPercent(progress: number | undefined): number {
+  return Math.max(0, Math.min(100, Math.round((progress || 0) * 100)));
 }
 
 export const CardGridItem = ({
@@ -272,8 +282,21 @@ export const CardGridItem = ({
   };
 
   // ── Drop zone (shown when the type declares `drop`) ──────────────────
+  // In a grid that reorders (draggable), the card's outer fifth on each side is left to the grid,
+  // so an artifact can be placed before or after a drop-zone card; the middle takes the drop.
+  const inReorderEdge = (e: DragEvent) => {
+    if (!draggable) return false;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const band = r.width * REORDER_EDGE;
+    return band > 0 && (e.clientX < r.left + band || e.clientX > r.right - band);
+  };
+
   const handleDropDragOver = (e: DragEvent) => {
     if (!dropZone) return;
+    if (inReorderEdge(e)) {
+      setIsDropTarget(false);
+      return;
+    }
     // During dragover only `types` is readable, so gate on both drag conventions.
     const types = Array.from(e.dataTransfer.types ?? []);
     if (!types.includes('application/x-agience-artifact') && !types.includes(AGIENCE_DRAG_CONTENT_TYPE)) return;
@@ -294,6 +317,10 @@ export const CardGridItem = ({
 
   const handleDropOnCard = async (e: DragEvent) => {
     if (!dropZone) return;
+    if (inReorderEdge(e)) {
+      setIsDropTarget(false);
+      return;
+    }
     e.stopPropagation();
     e.preventDefault();
     setIsDropTarget(false);
@@ -319,10 +346,14 @@ export const CardGridItem = ({
         if (activeSource?.id) await refreshArtifacts(activeSource.id);
       }
       if (got.refused.length) {
-        toast.warning(got.refused.length > 1 ? `${got.refused.length} items were not taken` : '1 item was not taken');
+        toast.warning(got.refused.length > 1 ? `${got.refused.length} items were not taken` : '1 item was not taken',
+          { description: refusalReasons(got) });
       }
     } catch (err) {
-      toast.error(`Drop failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      // The server's reason, in its words; the transport's message only when it gave none.
+      toast.error('Drop failed', {
+        description: errorDetail(err, err instanceof Error ? err.message : 'Unknown error'),
+      });
     }
   };
 
@@ -463,12 +494,20 @@ export const CardGridItem = ({
           onMouseLeave={() => setHovered(false)}
         >
       {/* upload progress bar */}
-      {meta.upload?.status && meta.upload.status !== 'complete' && typeof meta.upload.progress === 'number' && (
-        <div className="absolute left-0 right-0 bottom-0 h-1 bg-gray-200">
+      {meta.upload?.status && meta.upload.status !== 'complete' && meta.upload.status !== 'failed' && typeof meta.upload.progress === 'number' && (
+        <div
+          className="absolute left-0 right-0 bottom-0 h-1 bg-gray-200"
+          role="progressbar"
+          aria-label="Uploading"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={uploadPercent(meta.upload.progress)}
+          aria-valuetext={`Uploading ${uploadPercent(meta.upload.progress)}%`}
+        >
           <div
             className="h-1 bg-blue-500 transition-all"
-            style={{ width: `${Math.max(0, Math.min(100, Math.round(meta.upload.progress * 100)))}%` }}
-            title={`Uploading ${Math.round((meta.upload.progress || 0) * 100)}%`}
+            style={{ width: `${uploadPercent(meta.upload.progress)}%` }}
+            title={`Uploading ${uploadPercent(meta.upload.progress)}%`}
           />
         </div>
       )}
@@ -478,7 +517,8 @@ export const CardGridItem = ({
         <div className="absolute left-0 right-0 bottom-0 h-1 bg-amber-300" title="Awaiting processing handler" />
       )}
       {meta.upload?.status === 'failed' && (
-        <div className="absolute left-0 right-0 bottom-0 h-1 bg-red-500" title="Upload failed" />
+        <div className="absolute left-0 right-0 bottom-0 h-1 bg-red-500" title="Upload failed" role="status"
+             aria-label="Upload failed" />
       )}
 
       {renderActions()}
@@ -593,16 +633,24 @@ export const CardGridItem = ({
       </div>
 
       {/* Progress bar - only while uploading */}
-      {upload?.status && upload.status !== 'complete' && typeof upload.progress === 'number' && (
+      {upload?.status && upload.status !== 'complete' && upload.status !== 'failed' && typeof upload.progress === 'number' && (
         <div className="mt-2">
-          <div className="h-1 w-full bg-gray-200 rounded">
+          <div
+            className="h-1 w-full bg-gray-200 rounded"
+            role="progressbar"
+            aria-label="Uploading"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={uploadPercent(upload.progress)}
+            aria-valuetext={`Uploading ${uploadPercent(upload.progress)}%`}
+          >
             <div
               className="h-1 bg-blue-500 rounded transition-all"
-              style={{ width: `${Math.max(0, Math.min(100, Math.round((upload.progress || 0) * 100)))}%` }}
-              title={`Uploading ${Math.round((upload.progress || 0) * 100)}%`}
+              style={{ width: `${uploadPercent(upload.progress)}%` }}
+              title={`Uploading ${uploadPercent(upload.progress)}%`}
             />
           </div>
-          <div className="text-[10px] text-gray-500 mt-1">{Math.round((upload.progress || 0) * 100)}%</div>
+          <div className="text-[10px] text-gray-500 mt-1">{uploadPercent(upload.progress)}%</div>
         </div>
       )}
         </div>

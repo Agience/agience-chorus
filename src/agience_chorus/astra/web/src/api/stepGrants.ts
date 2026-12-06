@@ -2,15 +2,23 @@
 //
 // Whichever artifact holds a step holds that step's grants (FR-007). A workflow with inline steps
 // is itself the holder: it holds Invoke on each operator a step invokes and Read on each item a
-// step links. The person makes those grants in their own Origin session when they save the
-// workflow, through their Update on it; Origin's ledger decides each one. A run's token reaches
+// step links. The person makes those grants on their own proof when they save the
+// workflow, through their Update on it; Mantle makes each by the ledger's rule. A run's token reaches
 // what the workflow holds and nothing else.
 
-import { listGrantsAtOrigin, makeGrant } from './authority';
+import { AuthorityRefused, listGrantsAtOrigin, makeGrant } from './authority';
 
 const LINK = '@link.';
 
 interface Step { operator_id?: unknown; arguments?: unknown }
+
+/** A step grant Origin refused: the item, the action the step needs on it, and why. */
+export interface Refusal { id: string; action: string; reason: string }
+
+/** One line per refusal, for the person who saved the workflow. */
+export function describeRefusals(refused: Refusal[]): string {
+  return refused.map((r) => `${r.id} (${r.action}): ${r.reason}`).join('\n')
+}
 
 /** What a workflow's inline steps need it to hold: each item and the one action on it. */
 export function stepNeeds(run: unknown, links: Record<string, string>): Array<[string, string]> {
@@ -29,10 +37,10 @@ export function stepNeeds(run: unknown, links: Record<string, string>): Array<[s
   return [...out.entries()]
 }
 
-/** The grants the workflow lacks for its steps, made now. Returns the items Origin refused. */
+/** The grants the workflow lacks for its steps, made now. Returns each one refused, with why. */
 export async function holdStepGrants(workflowId: string, run: unknown,
-                                     links: Record<string, string>): Promise<string[]> {
-  const refused: string[] = []
+                                     links: Record<string, string>): Promise<Refusal[]> {
+  const refused: Refusal[] = []
   for (const [resourceId, action] of stepNeeds(run, links)) {
     if (resourceId === workflowId) continue
     const held = await listGrantsAtOrigin(resourceId).catch(() => [])
@@ -44,8 +52,10 @@ export async function holdStepGrants(workflowId: string, run: unknown,
     try {
       await makeGrant(resourceId, { grantee_type: 'artifact', grantee_id: workflowId,
                                     actions: [action] })
-    } catch {
-      refused.push(resourceId)
+    } catch (e) {
+      const reason = e instanceof AuthorityRefused ? e.detail
+        : e instanceof Error ? e.message : String(e)
+      refused.push({ id: resourceId, action, reason })
     }
   }
   return refused

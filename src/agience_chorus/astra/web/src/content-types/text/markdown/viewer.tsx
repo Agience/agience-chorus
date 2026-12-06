@@ -18,6 +18,7 @@ import { ContentRenderer } from '@/components/preview/ContentRenderer';
 import { pastesArg, trackEdit, type Range } from '@/utils/pasteRanges';
 import { exportDocument } from '@/api/authorship';
 import type { Artifact } from '@/context/workspace/workspace.types';
+import type { ArtifactVersion } from '@/context/workspace/WorkspaceContext';
 import type { ViewMode, ViewState } from '@/registry/content-types';
 
 // ── Toolbar helpers ────────────────────────────────────────────────────────
@@ -63,9 +64,11 @@ interface Props {
   mode?: ViewMode;
   state?: ViewState;
   onOpenCollection?: (collectionId: string) => void;
+  /** The version the window's copy was read at; each save is made from it. */
+  version?: ArtifactVersion;
 }
 
-export default function MarkdownCardViewer({ artifact, state = 'view' }: Props) {
+export default function MarkdownCardViewer({ artifact, state = 'view', version }: Props) {
   const { writeDocument, isEditable } = useWorkspace();
   const { content: resolvedContent, loading: contentLoading } = useArtifactContent(artifact);
 
@@ -155,10 +158,10 @@ export default function MarkdownCardViewer({ artifact, state = 'view' }: Props) 
     async (val: string) => {
       if (!artifact || isReadOnly) return;
       // Text goes through Astra so its authorship record stays with it.
-      if ((await writeDocument(String(artifact.id), val, pastesArg(pastesRef.current))) === null) return false;
+      if ((await writeDocument(String(artifact.id), val, pastesArg(pastesRef.current), version)) === null) return false;
       lastSyncedRef.current = val;
     },
-    [artifact, isReadOnly, writeDocument],
+    [artifact, isReadOnly, writeDocument, version],
   );
 
   // The export carries the authorship summary and claim check with the text (FR-044).

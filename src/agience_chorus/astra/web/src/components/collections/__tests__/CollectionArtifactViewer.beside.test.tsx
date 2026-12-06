@@ -9,7 +9,6 @@ const { members, addMock, listMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/api/collections', () => ({
-  addArtifactToCollection: vi.fn(),
   changeMemberships: vi.fn(),
   listCollectionArtifacts: (...a: unknown[]) => listMock(...a),
   subscribeCollectionEvents: () => () => {},
@@ -26,7 +25,7 @@ vi.mock('@/components/browser/CardTypePickerDialog', () => ({
 vi.mock('@/components/common/CardGrid', () => ({ default: () => null }));
 vi.mock('@/components/common/CardList', () => ({ default: () => null }));
 
-const collection = { id: 'col-1', context: '{}', content: '', state: 'live' } as Artifact;
+const collection = { id: 'col-1', context: '{}', content: '', state: 'live', allowed_actions: ['read', 'create'] } as Artifact;
 
 // Crystal names a new member on a delegation that opens no title, so it numbers against the
 // titles the viewer sends; the viewer sends the ones it shows.

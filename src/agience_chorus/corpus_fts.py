@@ -88,7 +88,7 @@ import functools
 import re
 import sqlite3
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 # ── the schema, LATTICE-IMPLEMENTATION.md §2.1 ───────────────────────────────
@@ -817,7 +817,7 @@ def is_sealed(doc: Mapping) -> bool:
 
     This index is node-wide and answers which rows carry a word, with no grant check. It may hold
     only what the store already holds in the clear, the platform's public corpus. A person's
-    content is searched through Mantle's per-owner index, which checks grants (John, 2026-10-31)."""
+    content is searched through Mantle's per-owner index, which checks grants."""
     if doc.get("content_encrypted") or doc.get("node_sealed"):
         return True
     ctx = doc.get("context")

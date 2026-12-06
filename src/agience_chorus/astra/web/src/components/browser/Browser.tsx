@@ -1,5 +1,5 @@
 // "Browser" – center column artifact browser/workspace showing the Artifact Grid/List for the active source.
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo, type SetStateAction } from "react";
 import { useWorkspace } from "../../hooks/useWorkspace";
 import { useWorkspaces } from "../../hooks/useWorkspaces";
 import { useCollections } from '../../context/collections/CollectionsContext';
@@ -11,6 +11,7 @@ import ArtifactEditModal from "../common/CardDetailModal";
 import FilterBar from "./FilterBar";
 import FilterChips from "./FilterChips";
 import EmptyState from "./EmptyState";
+import { ErrorState, LoadingState } from "../common/states";
 import MultiCardToolbar from "./MultiCardToolbar";
 import { CollectionPicker } from '../modals/CollectionPicker';
 import { BulkTagDialog, type BulkTagApplyRequest } from '../modals/BulkTagDialog';
@@ -18,13 +19,13 @@ import WorkspaceDetailModal from '../modals/WorkspaceDetailModal';
 import { useAddToWorkspace } from '@/hooks/useAddToWorkspace';
 import { Artifact } from "../../context/workspace/workspace.types";
 import { ArtifactCreate, ArtifactUpdate } from "../../api/types";
-import { addArtifactToWorkspace, importCollectionArtifactToWorkspace, initiateUpload, updateUploadStatus } from "../../api/workspaces";
-import { addArtifactToCollection } from "../../api/collections";
-import { uploadWithProgress, withUploadProgress } from "../../utils/upload";
+import { addArtifactToWorkspace, initiateUpload, updateUploadStatus } from "../../api/workspaces";
+import { importAll, notAddedMessage } from "../../utils/importAll";
+import { markUploadFailed, uploadErrorText, uploadWithProgress, withUploadProgress } from "../../utils/upload";
 import { mantleUrl } from "../../api/api";
 import type { ActiveSource } from "../../types/workspace";
-import { getCollectionArtifacts, subscribeCollectionEvents } from "../../api/collections";
 import { useContainerView } from "../../hooks/useContainerView";
+import { useContainerMembers } from "../../hooks/useContainerMembers";
 import { useConfirm } from "@/context/dialog/useConfirm";
 import { CARD_CONFIRM, BULK_CONFIRM, BUTTON_LABELS, SHORTCUTS, TRASH_RETENTION_DAYS, announceMembershipChange } from "@/constants/strings";
 import { noun } from "@/product/copy";
@@ -40,9 +41,11 @@ import { AGIENCE_DRAG_CONTENT_TYPE, getDroppedArtifactIds } from '@/dnd/agienceD
 import { toast } from 'sonner';
 import { IncomingInvites } from './IncomingInvites';
 import { errorDetail } from '../../utils/errorDetail';
+import { archiveAll, tagAll } from './bulkActions';
 import { announceRemoval } from '@/utils/removal';
+import { addArtifactsToCollection } from '@/utils/addToCollection';
 import { removeWorkspaceArtifact } from '@/api/workspaces';
-import { getArtifact } from '@/api/artifacts';
+import { addToContainer, getArtifact } from '@/api/artifacts';
 import { changeMemberships, removeArtifactFromCollection } from '@/api/collections';
 import { useWindowInUse } from '@/hooks/useWindowInUse';
 import { LockedActionsContext } from '@/context/view/useLockedActions';
@@ -94,6 +97,7 @@ export default function Browser({
     removeArtifact,
     deleteArtifact,
     announceTrashed,
+    announceArchived,
     selectArtifact,
     selectAllArtifacts,
     unselectAllArtifacts,
@@ -125,68 +129,31 @@ export default function Browser({
   const workspaceId = activeWorkspace?.id || (activeSource?.type === 'workspace' ? inboxWorkspaceId : "") || "";
   const [editArtifact, setEditArtifact] = useState<ArtifactCreate | ArtifactUpdate | null>(null);
   const [isArtifactTypePickerOpen, setIsArtifactTypePickerOpen] = useState(false);
-  const [sourceArtifacts, setSourceArtifacts] = useState<Artifact[]>([]); // For collection/MCP artifacts
+  // The open collection's members, read once per collection and kept current by its events. A
+  // change to the workspace's artifacts does not read them again.
+  const collectionId = activeSource?.type === 'collection' ? activeSource.id : null;
+  const {
+    members: collectionMembers,
+    setMembers: setCollectionMembers,
+    loading: collectionLoading,
+    error: collectionError,
+    reload: reloadCollection,
+  } = useContainerMembers(collectionId);
 
-  // Load artifacts based on activeSource
+  // A workspace source shows the workspace store's artifacts; a server source has none.
+  const [workspaceSourceArtifacts, setWorkspaceSourceArtifacts] = useState<Artifact[]>([]);
   useEffect(() => {
-    if (!activeSource) {
-      setSourceArtifacts([]);
-      return;
-    }
+    setWorkspaceSourceArtifacts(activeSource?.type === 'workspace' ? artifacts : []);
+  }, [activeSource?.type, artifacts]);
 
-    if (activeSource.type === 'workspace') {
-      // Use workspace artifacts from context
-      setSourceArtifacts(artifacts);
-    } else if (activeSource.type === 'collection') {
-      // Load collection artifacts
-      getCollectionArtifacts(activeSource.id)
-        .then((collectionArtifacts) => {
-          setSourceArtifacts(collectionArtifacts as Artifact[]);
-        })
-        .catch((error) => {
-          console.error('Failed to load collection artifacts:', error);
-          setSourceArtifacts([]);
-        });
-    } else if (activeSource.type === 'mcp-server') {
-      // MCP-server sources have no artifacts list.
-      setSourceArtifacts([]);
-    }
-  }, [activeSource, artifacts]);
-
-  // Subscribe to real-time collection change events via SSE
-  useEffect(() => {
-    if (!activeSource || activeSource.type !== 'collection') return;
-    const collectionId = activeSource.id;
-
-    const unsubscribe = subscribeCollectionEvents(collectionId, {
-      onArtifactCreated: (artifact) => {
-        setSourceArtifacts(prev => {
-          const key = String((artifact as Artifact).root_id ?? artifact.id);
-          if (prev.some(c => String(c.root_id ?? c.id) === key)) return prev;
-          return [...prev, artifact as Artifact];
-        });
-      },
-      onArtifactUpdated: (artifact) => {
-        setSourceArtifacts(prev =>
-          prev.map(c => {
-            const cKey = String(c.root_id ?? c.id);
-            const aKey = String((artifact as Artifact).root_id ?? artifact.id);
-            return cKey === aKey ? { ...c, ...artifact } as Artifact : c;
-          })
-        );
-      },
-      onArtifactDeleted: (artifactId) => {
-        setSourceArtifacts(prev => withoutKey(prev, c => c.root_id ?? c.id, artifactId));
-      },
-      onCollectionRefreshed: () => {
-        getCollectionArtifacts(collectionId)
-          .then(arts => setSourceArtifacts(arts as Artifact[]))
-          .catch(err => console.error('Failed to reload collection artifacts:', err));
-      },
-    });
-
-    return unsubscribe;
-  }, [activeSource]);
+  const sourceArtifacts = collectionId ? collectionMembers : workspaceSourceArtifacts;
+  // Local changes go to the list on screen: the collection's members or the workspace's copy.
+  const collectionIdRef = useRef(collectionId);
+  collectionIdRef.current = collectionId;
+  const setSourceArtifacts = useCallback((update: SetStateAction<Artifact[]>) => {
+    if (collectionIdRef.current) setCollectionMembers(update);
+    else setWorkspaceSourceArtifacts(update);
+  }, [setCollectionMembers]);
 
   // Filter/Sort/View state
   const [activeFilter, setActiveFilter] = useState<ArtifactState>('all');
@@ -426,36 +393,18 @@ export default function Browser({
     setShowBulkCollectionPicker(true);
   }, []);
 
-  // Add artifacts (by version/root id) into a collection with user feedback.
-  // A 403/404 from the add endpoint means the caller lacks `create` on the
-  // target — e.g. a read-only platform collection — so we surface a permission
-  // error instead of failing silently. Returns the number actually added.
+  // Add artifacts (by version/root id) into a collection in one membership call. Refusals are
+  // shown by `addArtifactsToCollection`; when every artifact is in, a success toast says so.
+  // Returns the number the collection holds afterwards.
   const addArtifactsToCollectionWithFeedback = useCallback(async (
     collectionId: string,
     artifactIds: string[],
   ): Promise<number> => {
-    let added = 0;
-    let denied = false;
-    let failed = false;
-    for (const artifactId of artifactIds) {
-      try {
-        await addArtifactToCollection(collectionId, artifactId);
-        added += 1;
-      } catch (err) {
-        const status = (err as { response?: { status?: number } })?.response?.status;
-        if (status === 403 || status === 404) denied = true;
-        else failed = true;
-      }
+    const held = await addArtifactsToCollection(collectionId, artifactIds);
+    if (held > 0 && held === artifactIds.length) {
+      toast.success(`Added ${held} artifact${held === 1 ? '' : 's'} to collection`);
     }
-    if (denied) {
-      toast.error("You don't have permission to add to this collection");
-    } else if (failed && added === 0) {
-      toast.error('Could not add to this collection');
-    } else if (added > 0) {
-      toast.success(`Added ${added} item${added === 1 ? '' : 's'} to collection`);
-    }
-    if (added > 0) announceMembershipChange({ container_id: collectionId });
-    return added;
+    return held;
   }, []);
 
   // Where the selection is held, as Mantle reads it: containers holding all of it are ticked,
@@ -496,24 +445,19 @@ export default function Browser({
     setShowBulkCollectionPicker(false);
     if (!assignIds) unselectAllArtifacts();
     setAssignIds(null);
-  }, [assignIds, selectedArtifactIds, unselectAllArtifacts, patchArtifactLocally, artifacts, assignHeld]);
+  }, [assignIds, selectedArtifactIds, unselectAllArtifacts, patchArtifactLocally, artifacts, assignHeld, setSourceArtifacts]);
 
   const handleBulkAddTags = useCallback(async () => {
     setShowBulkTagDialog(true);
   }, []);
 
   const handleBulkApplyTags = useCallback(async ({ tags, replaceExisting }: BulkTagApplyRequest) => {
-    for (const artifact of bulkSelectedArtifacts) {
-      const id = String(artifact.id);
-      // Read the artifact as stored, merge the tags, and write the whole list.
-      try {
-        const context = safeParseArtifactContext((await getArtifact(id)).context);
-        const held = !replaceExisting && Array.isArray(context.tags) ? context.tags : [];
-        await updateArtifact({ id, context: stringifyArtifactContext({ ...context, tags: unique([...held, ...tags]) }) });
-      } catch (err) {
-        toast.error('Could not add the tags', { description: errorDetail(err, 'The tags were not saved') });
-        return;
-      }
+    // Each artifact is read as stored, its tags merged and the whole list written; a refusal is
+    // counted, and the count said once.
+    const { written, refused } = await tagAll(bulkSelectedArtifacts, getArtifact, updateArtifact, tags, replaceExisting);
+    if (refused) {
+      toast.error(written ? `The tags were saved on ${written} of ${written + refused}` : 'Could not add the tags',
+        { description: `${refused} ${noun(refused).toLowerCase()} refused the change.` });
     }
   }, [bulkSelectedArtifacts, updateArtifact]);
 
@@ -549,12 +493,11 @@ export default function Browser({
     const items = bulkSelectedArtifacts;
     if (items.length === 0) return;
 
-    for (const artifact of items) {
-      undockWorkspaceIfNeeded(artifact);
-      await updateArtifact({ id: String(artifact.id), state: 'archived' });
-    }
+    await archiveAll(items, updateArtifact,
+      (ids) => announceArchived(ids, `${ids.length} ${noun(ids.length).toLowerCase()}`),
+      undockWorkspaceIfNeeded);
     unselectAllArtifacts();
-  }, [bulkSelectedArtifacts, unselectAllArtifacts, updateArtifact, undockWorkspaceIfNeeded]);
+  }, [bulkSelectedArtifacts, unselectAllArtifacts, updateArtifact, undockWorkspaceIfNeeded, announceArchived]);
 
   // Restore the archived part of the selection. The toolbar and a card's menu share it (2026-10-31,
   // a tester: the archived view's toolbar had no Restore, though the menu's did).
@@ -832,12 +775,8 @@ export default function Browser({
 
       // Surfaces a permission error if the target is read-only (e.g. a platform
       // collection) rather than silently doing nothing.
-      const added = await addArtifactsToCollectionWithFeedback(targetCollectionId, idsToAdd);
-
-      if (added > 0) {
-        const refreshed = await getCollectionArtifacts(targetCollectionId);
-        setSourceArtifacts(refreshed as Artifact[]);
-      }
+      // An add announces the membership change, and the open collection reads its members again.
+      await addArtifactsToCollectionWithFeedback(targetCollectionId, idsToAdd);
       return;
     }
 
@@ -885,13 +824,8 @@ export default function Browser({
     const ws = await createWorkspace('', '', { activate: false }).catch(() => null);
     if (!ws) return false;
 
-    for (const rootId of importIds) {
-      try {
-        await importCollectionArtifactToWorkspace(ws.id, rootId);
-      } catch {
-        // Ignore unreadable or already-imported artifacts.
-      }
-    }
+    // A failed link or copy does not block the rest; the count of those not added is toasted.
+    let notAdded = (await importAll(ws.id, importIds)).length;
 
     for (const src of workspaceCopies) {
       try {
@@ -900,10 +834,11 @@ export default function Browser({
           context: typeof src.context === 'string' ? src.context : stringifyArtifactContext(src.context ?? {}),
         });
       } catch {
-        // Ignore copy failures so one bad artifact doesn't block the workspace creation.
+        notAdded += 1;
       }
     }
 
+    if (notAdded) toast.error(notAddedMessage(notAdded, importIds.length + workspaceCopies.length));
     setActiveWorkspaceId(ws.id);
     return true;
   }, [activeWorkspace, createWorkspace, resolveDroppedIds, setActiveWorkspaceId]);
@@ -1113,12 +1048,20 @@ export default function Browser({
         const targetIndex = insertIndex + i;
         const beforeId = latestArtifactsRef.current[targetIndex]?.id;
 
-        const init = await initiateUpload(workspaceId, {
-          filename: file.name,
-          content_type: file.type || "application/octet-stream",
-          size: file.size,
-          ...(beforeId ? { before_id: String(beforeId) } : {}),
-        });
+        // One file refused does not stop the batch: it is said on screen, by name, and the
+        // rest of the files go on.
+        let init: Awaited<ReturnType<typeof initiateUpload>>;
+        try {
+          init = await initiateUpload(workspaceId, {
+            filename: file.name,
+            content_type: file.type || "application/octet-stream",
+            size: file.size,
+            ...(beforeId ? { before_id: String(beforeId) } : {}),
+          });
+        } catch (err) {
+          toast.error(`Upload failed: ${file.name}`, { description: uploadErrorText(err) });
+          continue;
+        }
         const artifactId = init.upload_id;
         newArtifactIds.push(artifactId);
 
@@ -1138,9 +1081,11 @@ export default function Browser({
         if (init.mode === "proxied" && init.url) {
           uploadTasks.push({ file, artifactId, mode: 'put', url: mantleUrl(init.url) });
         } else {
-          throw new Error(
-            `Unexpected upload mode: ${init.mode}. Please contact support.`
-          );
+          toast.error(`Upload failed: ${file.name}`, {
+            description: `Unexpected upload mode: ${init.mode}.`,
+          });
+          await markUploadFailed(workspaceId, artifactId,
+            (init.artifact as { context?: string } | undefined)?.context, patchArtifactLocally);
         }
       }
     }
@@ -1168,14 +1113,9 @@ export default function Browser({
           patchArtifactLocally(completedArtifact);
         }
       } catch (err) {
-        const filename = task.file.name;
-        toast.error(`Upload failed: ${filename}`, {
-          description: err instanceof Error ? err.message : 'Unknown error',
-        });
-        // Mark upload as failed on backend
-        try {
-          await updateUploadStatus(workspaceId, task.artifactId, { status: "failed" });
-        } catch { /* best-effort */ }
+        toast.error(`Upload failed: ${task.file.name}`, { description: uploadErrorText(err) });
+        await markUploadFailed(workspaceId, task.artifactId,
+          latestArtifactsRef.current.find(c => c.id === task.artifactId)?.context, patchArtifactLocally);
       }
     }
     
@@ -1346,12 +1286,8 @@ export default function Browser({
         const collectionId = activeSource.id;
         announceRemoval(await removeArtifactFromCollection(collectionId, removableId), {
           from: 'this collection',
-          relink: () => addArtifactToCollection(collectionId, removableId),
-          after: () => {
-            getCollectionArtifacts(collectionId)
-              .then(arts => setSourceArtifacts(arts as Artifact[]))
-              .catch(() => {});
-          },
+          relink: () => addToContainer(collectionId, removableId),
+          after: () => { void reloadCollection(); },
         });
       } catch (err) {
         toast.error('Could not remove the artifact from this collection', {
@@ -1374,7 +1310,7 @@ export default function Browser({
       try {
         announceRemoval(await removeWorkspaceArtifact(workspaceId, removableId), {
           from: 'this workspace',
-          relink: () => addArtifactToCollection(workspaceId, removableId),
+          relink: () => addToContainer(workspaceId, removableId),
         });
       } catch (err) {
         // The server's own words, such as why an item made here stays (2026-11-15, the Tester).
@@ -1386,7 +1322,7 @@ export default function Browser({
     }
 
     await removeArtifact(String(artifact.id));
-  }, [activeSource?.id, activeSource?.type, activeWorkspace?.id, dangerConfirm, deleteArtifact, inboxPending, inboxWorkspaceId, removeArtifact, undockWorkspaceIfNeeded, workspaceId, workspaces]);
+  }, [activeSource?.id, activeSource?.type, activeWorkspace?.id, dangerConfirm, deleteArtifact, inboxPending, inboxWorkspaceId, reloadCollection, removeArtifact, setSourceArtifacts, undockWorkspaceIfNeeded, workspaceId, workspaces]);
 
   browserRemoveRef.current = (artifact: Artifact) => handleBrowserRemove(artifact);
 
@@ -1472,11 +1408,7 @@ export default function Browser({
             if (artifact.id && updateArtifact) {
               await updateArtifact({ id: String(artifact.id), state: 'live' });
               // A restored member returns to the live list, which the archived listing left out.
-              if (activeSource?.type === 'collection') {
-                getCollectionArtifacts(activeSource.id)
-                  .then(arts => setSourceArtifacts(arts as Artifact[]))
-                  .catch(err => console.error('Failed to reload collection artifacts:', err));
-              }
+              if (activeSource?.type === 'collection') void reloadCollection();
               reloadView();
             }
           }}
@@ -1494,7 +1426,7 @@ export default function Browser({
         />
       </div>
     );
-  }, [activeSource, namedSource, containerName, addToWorkspace, artifactCountsByOwnerId, handleBrowserRemove, handleResolvedDrop, handleSelectionAction, reloadView, openAssignFor, onArtifactSelect, onOpenArtifact, moveArtifacts, selectArtifact, selectedArtifactIds, undockWorkspaceIfNeeded, updateArtifact, uploadFilesAt, viewMode, workspaceId]);
+  }, [activeSource, namedSource, containerName, addToWorkspace, artifactCountsByOwnerId, handleBrowserRemove, handleResolvedDrop, handleSelectionAction, reloadCollection, reloadView, openAssignFor, onArtifactSelect, onOpenArtifact, moveArtifacts, selectArtifact, selectedArtifactIds, undockWorkspaceIfNeeded, updateArtifact, uploadFilesAt, viewMode, workspaceId]);
 
   return (
     <LockedActionsContext.Provider value={lockedActions}>
@@ -1600,6 +1532,14 @@ export default function Browser({
             onCreateWorkspace={handleCreateWorkspace}
             onCreateCard={canCreateCardInInbox ? handleCreateCardInInbox : undefined}
           />
+        ) : collectionId && collectionError ? (
+          <ErrorState
+            title="Could not load this collection"
+            description={collectionError}
+            onRetry={() => { void reloadCollection(); }}
+          />
+        ) : collectionId && collectionLoading && sourceArtifacts.length === 0 ? (
+          <LoadingState title="Loading artifacts..." density="compact" />
         ) : filteredArtifacts.length === 0 && filtersHideEverything ? (
           <EmptyState
             type="no-search-results"
@@ -1610,7 +1550,7 @@ export default function Browser({
             type="no-artifacts"
             isInbox={activeSource?.type === 'workspace' && Boolean(inboxWorkspaceId) && workspaceId === inboxWorkspaceId}
             onCreateWorkspace={handleCreateWorkspace}
-            onCreateCard={activeSource?.type === 'workspace' ? handleOpenTypePicker : undefined}
+            onCreateCard={activeSource?.type === 'workspace' && allows(activeWorkspace, 'create') ? handleOpenTypePicker : undefined}
           />
         ) : (
           shouldUseArtifactStacks ? (

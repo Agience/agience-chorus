@@ -9,7 +9,7 @@ vi.mock('../../../api/collections', () => ({
   listCollections: (...a: unknown[]) => listCollections(...a),
   listVisibleOfTypes: (...a: unknown[]) => listVisibleOfTypes(...a),
 }));
-vi.mock('react-hot-toast', () => ({ default: { error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
 import { BindingPicker } from '../BindingPicker';
 

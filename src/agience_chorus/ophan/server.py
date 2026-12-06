@@ -87,7 +87,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from agience_chorus._tool_errors import PersonaMCP
 
 log = logging.getLogger("agience-server-ophan")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format="%(asctime)s %(levelname)s - %(name)s - %(message)s")
@@ -1038,7 +1038,7 @@ def _artifact_id_from_response(response: dict[str, Any]) -> Optional[str]:
     return response.get("id") or response.get("card", {}).get("id")
 
 
-mcp = FastMCP(
+mcp = PersonaMCP(
     "agience-server-ophan",
     instructions=(
         "You are Ophan, the economic operations layer of the Agience platform. "

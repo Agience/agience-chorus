@@ -3,6 +3,7 @@ import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
 import { normalizeContentType } from '@/utils/content-type';
+import { mediaKindOf } from '@/registry/content-types';
 
 /** Lightweight read-only markdown renderer via TipTap — no dark-mode CSS side-effects. */
 function MarkdownRenderer({ content }: { content: string }) {
@@ -20,20 +21,27 @@ interface ContentRendererProps {
   mime?: string;
   filename?: string;
   uri?: string;
+  /** Set when the content could not be reached (its signed URL was refused): shown as an error. */
+  error?: string;
+}
+
+function ContentError({ message }: { message: string }) {
+  return <p role="alert" className="text-sm text-red-700">{message}</p>;
 }
 
 /**
  * ContentRenderer - Renders artifact content based on MIME type, filename
  * extension, or (as a fallback) the content's own structure.
  *
- * Media types (image/video/audio/pdf) with an absolute http(s) URI render
- * as embedded media. Everything else renders as text: JSON, JavaScript,
+ * Media types (image/video/audio/pdf, as the type registry resolves the MIME type) with an
+ * absolute http(s) URI render as embedded media. Everything else renders as text: JSON, JavaScript,
  * Python, XML, and YAML render as labeled code blocks, markdown renders
  * via the TipTap-based MarkdownRenderer, and unrecognized types fall back
  * to plain text. When content is empty and a URI is provided for a
- * non-media type, the text is fetched from that URI.
+ * non-media type, the text is fetched from that URI; a response that is not ok shows an error,
+ * never the error page's body as the artifact's text.
  */
-export function ContentRenderer({ content, mime, filename, uri }: ContentRendererProps) {
+export function ContentRenderer({ content, mime, filename, uri, error }: ContentRendererProps) {
   const normalizedMime = useMemo(() => normalizeContentType(mime), [mime]);
 
   const mediaUrl = useMemo(() => {
@@ -44,39 +52,42 @@ export function ContentRenderer({ content, mime, filename, uri }: ContentRendere
     return undefined;
   }, [uri]);
 
-  // True when this MIME type is served as a binary media embed (image/video/audio/pdf).
+  // The media kind the registry gives this MIME type (image/video/audio/pdf), embedded as such.
   // Everything else is treated as text and fetched from the URI when content is empty.
-  const isMediaType = useMemo(() => {
-    if (!normalizedMime) return false;
-    return (
-      normalizedMime === 'application/pdf' ||
-      normalizedMime.startsWith('image/') ||
-      normalizedMime.startsWith('video/') ||
-      normalizedMime.startsWith('audio/')
-    );
-  }, [normalizedMime]);
+  const mediaKind = useMemo(() => mediaKindOf(normalizedMime), [normalizedMime]);
+  const isMediaType = mediaKind !== undefined;
 
   // When content is empty and a URI is provided for a non-media type, fetch the text.
   const [uriFetchedContent, setUriFetchedContent] = useState<string | undefined>(undefined);
+  const [fetchError, setFetchError] = useState<string | undefined>(undefined);
   useEffect(() => {
+    setFetchError(undefined);
     if (!mediaUrl || isMediaType || content) {
       setUriFetchedContent(undefined);
       return;
     }
     let cancelled = false;
     fetch(mediaUrl)
-      .then((r) => r.text())
+      .then((r) => {
+        if (!r.ok) throw new Error(`The content could not be loaded (${r.status}).`);
+        return r.text();
+      })
       .then((text) => { if (!cancelled) setUriFetchedContent(text); })
-      .catch(() => { if (!cancelled) setUriFetchedContent(undefined); });
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setUriFetchedContent(undefined);
+        setFetchError(err instanceof Error && err.message.startsWith('The content')
+          ? err.message : 'The content could not be loaded.');
+      });
     return () => { cancelled = true; };
   }, [mediaUrl, isMediaType, content]);
 
   const effectiveContent = uriFetchedContent ?? content;
 
   const mediaNode = useMemo(() => {
-    if (!mediaUrl || !normalizedMime) return null;
+    if (!mediaUrl || !mediaKind) return null;
 
-    if (normalizedMime === 'application/pdf') {
+    if (mediaKind === 'pdf') {
       return (
         <div className="w-full">
           <iframe
@@ -91,7 +102,7 @@ export function ContentRenderer({ content, mime, filename, uri }: ContentRendere
       );
     }
 
-    if (normalizedMime.startsWith('video/')) {
+    if (mediaKind === 'video') {
       return (
         <video
           src={mediaUrl}
@@ -101,7 +112,7 @@ export function ContentRenderer({ content, mime, filename, uri }: ContentRendere
       );
     }
 
-    if (normalizedMime.startsWith('audio/')) {
+    if (mediaKind === 'audio') {
       return (
         <audio
           src={mediaUrl}
@@ -111,7 +122,7 @@ export function ContentRenderer({ content, mime, filename, uri }: ContentRendere
       );
     }
 
-    if (normalizedMime.startsWith('image/')) {
+    if (mediaKind === 'image') {
       return (
         <img
           src={mediaUrl}
@@ -122,7 +133,7 @@ export function ContentRenderer({ content, mime, filename, uri }: ContentRendere
     }
 
     return null;
-  }, [mediaUrl, normalizedMime, filename]);
+  }, [mediaUrl, mediaKind, filename]);
 
   const contentType = useMemo(() => {
     // Determine content type from MIME or filename.
@@ -206,7 +217,8 @@ export function ContentRenderer({ content, mime, filename, uri }: ContentRendere
 
   return (
     <div className="prose prose-sm max-w-none prose-pre:bg-transparent prose-pre:p-0">
-      {mediaNode ? mediaNode : effectiveContent ? renderWithSyntax() : (
+      {error || fetchError ? <ContentError message={(error || fetchError) as string} />
+        : mediaNode ? mediaNode : effectiveContent ? renderWithSyntax() : (
         <p className="text-sm text-gray-400 italic">(No content)</p>
       )}
     </div>

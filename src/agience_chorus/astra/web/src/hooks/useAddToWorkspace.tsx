@@ -7,7 +7,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import WorkspacePicker from '@/components/modals/WorkspacePicker';
-import { importCollectionArtifactToWorkspace } from '@/api/workspaces';
+import { addToContainer } from '@/api/artifacts';
 import type { Artifact } from '@/context/workspace/workspace.types';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useWorkspaces } from '@/hooks/useWorkspaces';
@@ -26,7 +26,7 @@ export function useAddToWorkspace(): { addToWorkspace: (artifact: Artifact) => v
     const target = workspaces.find((w) => String(w.id) === String(targetId));
     const label = target ? workspaceLabel(target) : 'the workspace';
     try {
-      const linked = await importCollectionArtifactToWorkspace(targetId, String(artifact.root_id ?? artifact.id));
+      const linked = await addToContainer(targetId, String(artifact.root_id ?? artifact.id));
       if (String(targetId) === String(activeWorkspace?.id)) addExistingArtifact(linked as unknown as Artifact);
       toast.success(`Added to ${label}`);
     } catch (err) {

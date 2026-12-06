@@ -81,7 +81,7 @@ async function recall(request: SearchRequest, scope?: string[]): Promise<SearchR
   };
   if (body.query_text?.trim() && body.sort === 'relevance' && !body.state) {
     try {
-      const ranked = await runPlatformSearch(body);
+      const ranked = await answeredWithin(runPlatformSearch(body), PLATFORM_SEARCH_MS);
       if (ranked) return ranked;
     } catch (e) {
       console.warn('[search] the platform Search did not run; reading the plain recall', e);
@@ -89,6 +89,19 @@ async function recall(request: SearchRequest, scope?: string[]): Promise<SearchR
   }
   const resp = await api.post<RecallResponse>('/artifacts/recall', body);
   return mapRecallResponse(resp.data);
+}
+
+/** How long a search waits on the platform Search before it reads the plain recall. */
+export const PLATFORM_SEARCH_MS = 8000;
+
+/** `work`'s answer, or a throw once `ms` pass with none: a search that never answers leaves the
+ * panel empty with nothing said. */
+function answeredWithin<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 /** What `search.run` answers: Mantle's hits, ordered by the Search's rank keys. */

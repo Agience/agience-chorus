@@ -41,11 +41,12 @@ describe('ShareDialog text', () => {
   it('says what the link opens and what the chosen role may do', async () => {
     renderShare();
     expect(screen.getByText('Anyone with the link can open this page. Only people you invite can see what is in it.')).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId('share-role-hint').textContent).toBe('Viewer: Can read.'));
+    await waitFor(() => expect(screen.getByTestId('share-role-hint').textContent).toBe('Viewer: can read.'));
     fireEvent.change(screen.getByDisplayValue('Viewer'), { target: { value: 'contributor' } });
     expect(screen.getByTestId('share-role-hint').textContent)
-      .toBe('Contributor: Can read and add artifacts. Cannot change what others made.');
+      .toBe('Contributor: can read and add artifacts, but not change what others made.');
     fireEvent.change(screen.getByDisplayValue('Contributor'), { target: { value: 'admin' } });
-    expect(screen.getByTestId('share-role-hint').textContent).toBe('Admin: Can do everything, and manage who has access.');
+    expect(screen.getByTestId('share-role-hint').textContent)
+      .toBe('Admin: can change artifacts, run and share them, and manage who has access.');
   });
 });

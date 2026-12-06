@@ -21,6 +21,7 @@ vi.mock('../../../api/workspaces', () => ({
 vi.mock('../../../api/artifacts', () => ({
   trashArtifact: vi.fn(),
   untrashArtifact: vi.fn(),
+  addToContainer: vi.fn(),
 }));
 
 vi.mock('../../../hooks/useAuth', () => ({
@@ -659,6 +660,37 @@ describe('WorkspaceProvider', () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not create the artifact', { description: 'Quota exceeded' }));
       errSpy.mockRestore();
     });
+  });
+
+  describe('A create the page stopped waiting for', () => {
+    it('says it is still being made, not that it failed, and reads the workspace again', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      addArtifactToWorkspace.mockRejectedValueOnce(
+        Object.assign(new Error('timeout of 30000ms exceeded'), { code: 'ECONNABORTED' }));
+
+      function CreateConsumer() {
+        const workspace = useWorkspace();
+        return <button onClick={() => workspace.createArtifact({ content: 'x' })}>Create</button>;
+      }
+
+      const user = userEvent.setup();
+      render(
+        <WorkspaceProvider>
+          <CreateConsumer />
+        </WorkspaceProvider>
+      );
+      await waitFor(() => expect(listWorkspaceArtifacts).toHaveBeenCalled());
+      const reads = listWorkspaceArtifacts.mock.calls.length;
+
+      await user.click(screen.getByText('Create'));
+
+      await waitFor(() => expect(toast).toHaveBeenCalledWith('Still making the artifact', expect.anything()));
+      expect(toast.error).not.toHaveBeenCalledWith('Could not create the artifact', expect.anything());
+      // The workspace is read again, so the artifact appears once Mantle has made it.
+      await waitFor(() => expect(listWorkspaceArtifacts.mock.calls.length).toBeGreaterThan(reads),
+                    { timeout: 4500 });
+      errSpy.mockRestore();
+    }, 10000);
   });
 
   describe('Displayed Artifacts', () => {

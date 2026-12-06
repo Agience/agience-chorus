@@ -339,14 +339,14 @@ export default function AdvancedSearch({
           <Search className={`absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 ${compact ? 'h-5 w-5' : 'h-5 w-5'}`} />
           <input
             ref={inputRef}
-            type="text"
+            type="search"
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
             onFocus={() => {
               if (hasSuggestions) setShowSuggestions(true);
             }}
             placeholder={placeholder}
-            className={`w-full ${compact ? 'pl-11 pr-16 py-2.5' : 'pl-11 pr-28 py-2.5'} text-sm border border-border rounded-lg bg-white/95 shadow-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all`}
+            className={`w-full ${compact ? 'pl-11 pr-16 py-2.5' : 'pl-11 pr-28 py-2.5'} text-sm border border-border rounded-lg bg-white/95 shadow-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all [&::-webkit-search-cancel-button]:hidden`}
           />
           
           {/* Right side: controls + clear */}
@@ -358,9 +358,9 @@ export default function AdvancedSearch({
               </span>
             )}
             
-            {/* Loading spinner - hidden in compact mode */}
-            {isSearching && !compact && (
-              <Loader className="h-4 w-4 text-purple-500 animate-spin" />
+            {/* A search running shows, so an empty panel is not read as no results */}
+            {isSearching && (
+              <Loader role="status" aria-label="Searching" className="h-4 w-4 text-purple-500 animate-spin" />
             )}
             
             {/* Clear button (only when there's a query) — placed before filters so it's immediately accessible */}
@@ -369,6 +369,7 @@ export default function AdvancedSearch({
                 onClick={handleClear}
                 className="p-1 hover:bg-gray-100 rounded transition-colors"
                 title="Clear (Esc)"
+                aria-label="Clear search"
               >
                 <X className="h-4 w-4 text-gray-500" />
               </button>
@@ -381,6 +382,7 @@ export default function AdvancedSearch({
                 showAdvanced ? 'bg-purple-100 text-purple-600' : 'hover:bg-gray-100 text-gray-500'
               }`}
               title="Advanced search filters"
+              aria-label="Advanced search filters"
             >
               <SlidersHorizontal className="h-4 w-4" />
             </button>

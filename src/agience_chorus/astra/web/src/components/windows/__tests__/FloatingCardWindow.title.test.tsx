@@ -16,7 +16,7 @@ vi.mock('@/hooks/useWorkspace', () => ({
       id: 'note', root_id: 'note', state: 'live', content: '',
       context: JSON.stringify({ title: store.title, content_type: 'text/markdown' }),
     }],
-    displayedArtifacts: [], updateArtifact: vi.fn(),
+    displayedArtifacts: [], updateArtifact: vi.fn(), readVersion: async () => ({ etag: '' }),
   }),
 }));
 vi.mock('@/hooks/useWorkspaces', () => ({
@@ -35,7 +35,7 @@ vi.mock('@/components/containers/ContainerCardViewer', () => ({ default: () => <
 vi.mock('@/hooks/useDebouncedSave', () => ({
   useDebouncedSave: () => ({ isSaving: false, lastSaved: null, resetTracking: () => {} }),
 }));
-vi.mock('@/api/collections', () => ({ addArtifactToCollection: vi.fn(), changeMemberships: vi.fn(),
+vi.mock('@/api/collections', () => ({ changeMemberships: vi.fn(),
                                        getCollection: vi.fn().mockResolvedValue({ name: 'x' }) }));
 
 const field = () => screen.getByLabelText('Artifact title') as HTMLTextAreaElement;

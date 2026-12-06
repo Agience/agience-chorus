@@ -1,7 +1,7 @@
 // Tests for upload utility functions
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../../auth/mantleToken', () => ({ mantleTokenFor: vi.fn(async () => 'for-mantle') }));
-import { uploadWithProgress, withUploadProgress } from '../upload';
+import { markUploadFailed, uploadErrorText, uploadWithProgress, withUploadProgress, UPLOAD_ANSWER_MS, UPLOAD_STALL_MS } from '../upload';
 import * as workspacesApi from '../../api/workspaces';
 
 // Mock the API
@@ -20,6 +20,8 @@ interface MockXHR {
   status: number;
   onload: (() => void) | null;
   onerror: (() => void) | null;
+  onabort?: (() => void) | null;
+  abort?: ReturnType<typeof vi.fn>;
 }
 
 describe('uploadWithProgress', () => {
@@ -36,6 +38,7 @@ describe('uploadWithProgress', () => {
       status: 0,
       onload: null,
       onerror: null,
+      abort: vi.fn(),
     };
     
     globalThis.XMLHttpRequest = vi.fn(function() {
@@ -71,8 +74,7 @@ describe('uploadWithProgress', () => {
     }));
     
     // Flush any scheduled progress/status work deterministically
-    vi.advanceTimersByTime(20);
-    await vi.runOnlyPendingTimersAsync();
+    await vi.advanceTimersByTimeAsync(20);
     
     // Complete upload
     if (mockXHR.onload) mockXHR.onload();
@@ -110,8 +112,7 @@ describe('uploadWithProgress', () => {
     }));
     
     // Flush any scheduled progress/status work deterministically
-    vi.advanceTimersByTime(20);
-    await vi.runOnlyPendingTimersAsync();
+    await vi.advanceTimersByTimeAsync(20);
     
     if (mockXHR.onload) mockXHR.onload();
     await promise;
@@ -195,5 +196,81 @@ describe('withUploadProgress', () => {
     expect(withUploadProgress(undefined, 0.5)).toBeNull();
     expect(withUploadProgress('not json', 0.5)).toBeNull();
     expect(withUploadProgress('[1,2]', 0.5)).toBeNull();
+  });
+});
+
+
+// Prod 202612.02.1: an upload whose PUT never answered sat at 'Uploading 0%' for good.
+describe('an upload that stops', () => {
+  let xhr: MockXHR;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    xhr = {
+      open: vi.fn(), send: vi.fn(), setRequestHeader: vi.fn(), getResponseHeader: vi.fn(),
+      upload: {}, status: 0, onload: null, onerror: null, onabort: null,
+    };
+    xhr.abort = vi.fn(() => xhr.onabort?.());
+    globalThis.XMLHttpRequest = vi.fn(function() { return xhr; }) as unknown as typeof XMLHttpRequest;
+    vi.mocked(workspacesApi.updateUploadStatus).mockResolvedValue({} as never);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  // Starts the upload and lets it reach `send`; the promise it gives settles to 'resolved' or
+  // the error's message.
+  const start = async () => {
+    const done = uploadWithProgress('w', 'u', 'https://m/artifacts/u/content', new File(['x'], 'x.png'));
+    const settled = done.then(() => 'resolved', (e: Error) => e.message);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(xhr.send).toHaveBeenCalled();
+    return { settled };
+  };
+
+  it('fails once it has sent nothing for the stall time', async () => {
+    const { settled } = await start();
+    await vi.advanceTimersByTimeAsync(UPLOAD_STALL_MS + 1);
+    expect(await settled).toBe('the upload stopped sending');
+    expect(xhr.abort).toHaveBeenCalled();
+  });
+
+  it('waits longer for the answer once every byte is sent', async () => {
+    const { settled } = await start();
+    xhr.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 1 } as ProgressEvent);
+    await vi.advanceTimersByTimeAsync(UPLOAD_STALL_MS + 1);
+    expect(xhr.abort).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(UPLOAD_ANSWER_MS);
+    expect(await settled).toBe('Mantle did not answer the upload');
+  });
+
+  it('an answer in time settles it and stops the watch', async () => {
+    const { settled } = await start();
+    xhr.status = 200;
+    xhr.onload?.();
+    expect(await settled).toBe('resolved');
+    await vi.advanceTimersByTimeAsync(UPLOAD_ANSWER_MS * 2);
+    expect(xhr.abort).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failed upload is shown as failed', () => {
+  it("takes the server's answer when it has one", async () => {
+    const patch = vi.fn();
+    vi.mocked(workspacesApi.updateUploadStatus).mockResolvedValue({ id: 'u', context: '{"upload":{"status":"failed"}}' } as never);
+    await markUploadFailed('w', 'u', '{"title":"t"}', patch);
+    expect(patch).toHaveBeenCalledWith({ id: 'u', context: '{"upload":{"status":"failed"}}' });
+  });
+
+  it('marks the card failed itself when the server cannot be told', async () => {
+    const patch = vi.fn();
+    vi.mocked(workspacesApi.updateUploadStatus).mockRejectedValue(new Error('offline'));
+    await markUploadFailed('w', 'u', '{"title":"t","upload":{"status":"initiated","progress":0}}', patch);
+    const ctx = JSON.parse(patch.mock.calls[0][0].context);
+    expect(ctx.upload.status).toBe('failed');
+    expect(ctx.title).toBe('t');
+  });
+
+  it("says the server's reason in words", () => {
+    expect(uploadErrorText({ response: { data: { detail: 'Upload refused: too large' } } })).toBe('Upload refused: too large');
+    expect(uploadErrorText(new Error('PUT 500'))).toBe('PUT 500');
+    expect(uploadErrorText(undefined)).toBe('Unknown error');
   });
 });

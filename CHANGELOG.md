@@ -5,6 +5,19 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-06
+
+### Changed
+- The web app shows an error when an artifact's content cannot be loaded: a content URI that answers 403 or 404, or a content URL that cannot be signed, no longer shows the error page as the artifact's text or a blank viewer. Whether content is embedded as an image, audio, video or PDF comes from the type registry, and one hook reads the signed content URL for every viewer.
+- Archiving a selection in the web app shows one notice, with one Undo that restores every artifact archived. Adding tags to a selection says how many artifacts refused the change, instead of passing over a refusal.
+
+### Fixed
+- A refused drop on a card names the server's reason instead of the request's status code, and an item a drop did not take says why: the server's reason when it gives one, else that it could not be read with the drop or the card does not take its type.
+- A collection created from the collection picker is ticked beside those already ticked and shows at once in the sidebar and every list. The picker lists collections and workspaces in one call and says so when that call fails.
+- An artifact's editor and its dialog change its collections in one membership call. A refused change is shown, and the content edit saved with it is kept.
+- A persona tool whose answer reports a failure sets `isError` on its result and keeps the same JSON body. A refused document write also carries the server's reason as `detail`.
+- Caps opentelemetry-api below 1.46, whose keyword-only `get_logger` breaks every request through fastapi's request telemetry.
+
 ## [0.5.5] - 2026-12-02
 
 ### Changed
@@ -12,6 +25,8 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 - The web app's dev server serves `/config.js` from `AGIENCE_DEV_CONFIG_JS` when it is set.
 
 ### Fixed
+- Saving a workflow whose step grant Origin refuses tells the person which item, which action and why, in a notice and in the save's reply, instead of saying OK.
+- Caps opentelemetry-api below 1.46, whose keyword-only `get_logger` breaks every request through fastapi's request telemetry.
 - A timer names an untitled target the way the person reads it, and takes the target's title from the person's context.
 - Confirming an invite waits for Origin's preview before it sends.
 - A collection view saves the members it holds when it saves.

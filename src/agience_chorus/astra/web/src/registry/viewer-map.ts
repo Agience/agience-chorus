@@ -15,6 +15,7 @@
 import type { ComponentType } from 'react';
 import type { Artifact } from '@/context/workspace/workspace.types';
 import type { ViewMode, ViewState } from './content-types';
+import type { ArtifactVersion } from '@/context/workspace/WorkspaceContext';
 import {
   VIEWER_KEY as applicationJsonKey,
   factory as applicationJsonFactory,
@@ -51,6 +52,8 @@ export type ViewerComponent = ComponentType<{
   /** Optional: navigate to a collection (passed through by container hosts). */
   onOpenCollection?: (collectionId: string) => void;
   onOpenArtifact?: (artifact: Artifact) => void;
+  /** The version the window's copy was read at; a viewer that saves saves from it. */
+  version?: ArtifactVersion;
 }>;
 
 export type ViewerFactory = () => Promise<{ default: ViewerComponent }>;

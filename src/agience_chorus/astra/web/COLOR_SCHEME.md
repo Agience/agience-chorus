@@ -11,7 +11,7 @@ Based on the logo's purple: **#9B7EBD** (HSL: 275° 30% 62%)
 ### Color Palette
 
 #### Brand Purple (from logo)
-- Primary: `hsl(275 30% 55%)` - #9B7EBD
+- Primary: `hsl(275 30% 52%)` - #8B60A9 (white text on it meets 4.5:1)
 - Used for: primary buttons, links, focus states, brand accents
 
 #### Complementary Colors

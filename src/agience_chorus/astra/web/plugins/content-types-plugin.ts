@@ -15,6 +15,7 @@
 import type { Plugin } from 'vite';
 import { readdirSync, readFileSync, existsSync, statSync } from 'fs';
 import { join, resolve } from 'path';
+import { deriveTypeLabel } from '../src/registry/type-label';
 
 // ──────────────────────────────────────────────────────────────
 // Public types (re-exported via the virtual module + d.ts)
@@ -416,7 +417,7 @@ function buildDefinitions(typesRoots: string[]): ResolvedContentType[] {
       extensions: (m.extensions as string[]) ?? [],
       not_for: m.not_for ?? [],
       description: (m.description as string) ?? '',
-      label: (m.label as string) ?? contentType,
+      label: (m.label as string) ?? deriveTypeLabel(contentType),
       icon: (m.icon as string) ?? 'file',
       color: (m.color as string) ?? '#9ca3af',
       badge_class: (m.badge_class as string) ?? '',

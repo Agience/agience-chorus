@@ -1,17 +1,20 @@
 // src/components/common/__tests__/CardGridItem.test.jsx
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, createEvent, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { CardGridItem } from '../CardGridItem';
 import { mockArtifact } from '../../../../tests/utils/helpers';
 import { dropOn } from '@/api/drops';
 import { CONTENT_TYPES, setRuntimeContentTypes } from '@/registry/content-types';
 import { LockedActionsContext } from '@/context/view/useLockedActions';
+import { toast } from 'sonner';
+import { DROP_REFUSAL_FALLBACK } from '@/utils/dropRefusal';
 
 // Spy on the drop API so drop tests can assert what reaches Crystal.
 vi.mock('@/api/drops', () => ({
   dropOn: vi.fn(() => Promise.resolve({ accepted: [], refused: [] })),
 }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 // Mock artifact-identifiers utility (getStableArtifactId moved here from dnd/agienceDrag)
 vi.mock('../../../utils/artifact-identifiers', () => ({
@@ -530,6 +533,14 @@ describe('CardGridItem', () => {
       fireEvent.dragOver(card, { dataTransfer });
       fireEvent.drop(card, { dataTransfer });
     }
+    // jsdom has no DragEvent, so clientX is set on the event itself.
+    function dragAt(card, dataTransfer, clientX) {
+      for (const kind of ['dragOver', 'drop']) {
+        const ev = createEvent[kind](card, { dataTransfer });
+        Object.defineProperty(ev, 'clientX', { value: clientX });
+        fireEvent(card, ev);
+      }
+    }
     function make(id, contentType, state = 'live') {
       return mockArtifact({
         id, root_id: id, state, content_type: contentType,
@@ -570,10 +581,76 @@ describe('CardGridItem', () => {
       expect(dropOn).not.toHaveBeenCalled();
     });
 
+    it('in a reordering grid, the edges of the card are left to the grid and the middle takes the drop', () => {
+      const parentDrop = vi.fn();
+      render(
+        <div onDrop={parentDrop}>
+          <CardGridItem draggable artifact={make('coll-4', 'application/vnd.agience.collection+json')} />
+        </div>,
+      );
+      const card = screen.getByTestId('artifact-coll-4');
+      card.getBoundingClientRect = () => ({ left: 100, right: 280, width: 180, top: 0, bottom: 120, height: 120, x: 100, y: 0 });
+      const at = (clientX) => dragAt(card, shared(['json-1']), clientX);
+      at(110);                                   // left edge: placing before the card
+      at(270);                                   // right edge: placing after it
+      expect(dropOn).not.toHaveBeenCalled();
+      expect(parentDrop).toHaveBeenCalledTimes(2);
+      at(190);                                   // middle: into the collection
+      expect(dropOn).toHaveBeenCalledWith('coll-4', ['json-1'], undefined);
+      expect(parentDrop).toHaveBeenCalledTimes(2);
+    });
+
+    it('outside a reordering grid, the whole card takes the drop', () => {
+      render(<CardGridItem artifact={make('coll-5', 'application/vnd.agience.collection+json')} />);
+      const card = screen.getByTestId('artifact-coll-5');
+      card.getBoundingClientRect = () => ({ left: 100, right: 280, width: 180, top: 0, bottom: 120, height: 120, x: 100, y: 0 });
+      dragAt(card, shared(['json-1']), 105);
+      expect(dropOn).toHaveBeenCalledWith('coll-5', ['json-1'], undefined);
+    });
+
     it('an archived artifact has no drop zone', () => {
       render(<CardGridItem artifact={make('coll-3', 'application/vnd.agience.collection+json', 'archived')} />);
       dropOnto('artifact-coll-3', shared(['json-1']));
       expect(dropOn).not.toHaveBeenCalled();
+    });
+
+    it('an item taken is announced as taken', async () => {
+      dropOn.mockResolvedValueOnce({ accepted: ['json-1'], refused: [] });
+      render(<CardGridItem artifact={make('coll-6', 'application/vnd.agience.collection+json')} />);
+      dropOnto('artifact-coll-6', shared(['json-1']));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Took 1 item'));
+    });
+
+    it('a refused drop names the server reason, not the transport message', async () => {
+      const refusal = Object.assign(new Error('Request failed with status code 403'), {
+        response: { status: 403, data: { detail: 'You may not add to this collection.' } },
+      });
+      dropOn.mockRejectedValueOnce(refusal);
+      toast.error.mockClear();
+      render(<CardGridItem artifact={make('coll-7', 'application/vnd.agience.collection+json')} />);
+      dropOnto('artifact-coll-7', shared(['json-1']));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Drop failed',
+        { description: 'You may not add to this collection.' }));
+      expect(JSON.stringify(toast.error.mock.calls)).not.toContain('status code 403');
+    });
+
+    it('an item not taken says why, with the server reason when it gives one', async () => {
+      toast.warning.mockClear();
+      dropOn.mockResolvedValueOnce({ accepted: [], refused: ['json-1'],
+        failed: [{ artifact_id: 'json-1', detail: 'That artifact is archived.' }] });
+      render(<CardGridItem artifact={make('coll-8', 'application/vnd.agience.collection+json')} />);
+      dropOnto('artifact-coll-8', shared(['json-1']));
+      await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('1 item was not taken',
+        { description: 'That artifact is archived.' }));
+    });
+
+    it('an item not taken says why in words when the server gives no reason', async () => {
+      toast.warning.mockClear();
+      dropOn.mockResolvedValueOnce({ accepted: [], refused: ['json-1', 'json-2'] });
+      render(<CardGridItem artifact={make('coll-9', 'application/vnd.agience.collection+json')} />);
+      dropOnto('artifact-coll-9', shared(['json-1', 'json-2']));
+      await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('2 items were not taken',
+        { description: DROP_REFUSAL_FALLBACK }));
     });
   });
 
@@ -594,6 +671,34 @@ describe('CardGridItem', () => {
       
       // Artifact should render and show upload progress indicator
       // (Implementation detail: readUpload() extracts upload metadata)
+    });
+
+    // Prod 202612.02.1: the upload's progress was a bar with a title, which a screen reader
+    // does not read as progress.
+    it('shows upload progress as a progressbar a screen reader reads', () => {
+      const artifact = mockArtifact({
+        id: '1',
+        state: 'live',
+        context: JSON.stringify({ upload: { status: 'uploading', progress: 0.4 } }),
+      });
+      render(<CardGridItem artifact={artifact} />);
+      const bars = screen.getAllByRole('progressbar', { name: 'Uploading' });
+      for (const bar of bars) {
+        expect(bar).toHaveAttribute('aria-valuenow', '40');
+        expect(bar).toHaveAttribute('aria-valuemin', '0');
+        expect(bar).toHaveAttribute('aria-valuemax', '100');
+      }
+    });
+
+    it('shows a failed upload as failed, with no progress bar', () => {
+      const artifact = mockArtifact({
+        id: '1',
+        state: 'live',
+        context: JSON.stringify({ upload: { status: 'failed', progress: 0 } }),
+      });
+      render(<CardGridItem artifact={artifact} />);
+      expect(screen.queryByRole('progressbar')).toBeNull();
+      expect(screen.getByRole('status', { name: 'Upload failed' })).toBeInTheDocument();
     });
 
     it('handles artifact with long title', () => {

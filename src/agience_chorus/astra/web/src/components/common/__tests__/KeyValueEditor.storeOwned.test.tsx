@@ -1,11 +1,28 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import KeyValueEditor, { type JSONObject } from '../KeyValueEditor';
+import { setRuntimeContentTypes } from '@/registry/content-types';
 
 vi.mock('../../../hooks/useWorkspaces', () => ({
   useWorkspaces: () => ({ activeWorkspace: null }),
 }));
+
+/** The root type as the platform's type feed serves it: the context fields every artifact has. */
+const ROOT_TYPE = {
+  content_type: '*/*',
+  definition: {
+    context_schema: {
+      title: { type: 'string', label: 'Title', editor: 'title' },
+      description: { type: 'string', label: 'Description', editor: 'textarea', initial: '' },
+      content_type: { type: 'string', label: 'Content Type', editor: 'text', initial: 'text/plain' },
+      tags: { type: 'array', label: 'Tags', editor: 'tags', initial: [] },
+    },
+  },
+};
+
+// The editor reads the root type from the registry, which the platform's feed fills at runtime.
+beforeEach(() => setRuntimeContentTypes([ROOT_TYPE]));
 
 /** As `GET /artifacts/store-keys` answers. */
 const STORE_OWNED = [

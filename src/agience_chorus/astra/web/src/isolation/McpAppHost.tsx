@@ -22,7 +22,8 @@ import { isWebUrl } from './openLink';
 import { getAgienceDragPayload } from '@/dnd/agienceDrag';
 import { safeParseArtifactContext } from '@/utils/artifactContext';
 import { CHAT_CONTENT_TYPE, OPERATOR_CONTENT_TYPE, TRANSFORM_CONTENT_TYPE } from '@/utils/content-type';
-import { holdStepGrants } from '@/api/stepGrants';
+import { describeRefusals, holdStepGrants } from '@/api/stepGrants';
+import { toast } from 'sonner';
 import { getArtifact, invokeWithContext, listLinks } from '@/api/artifacts';
 import { mergeViewContext } from './mergeViewContext';
 import { notIn, textEntries, unique } from '@/display-state/lists';
@@ -116,6 +117,35 @@ function readableError(e: unknown): string {
   if (typeof detail === 'string' && detail) return detail;
   if (e instanceof Error && e.message) return e.message;
   return String(e);
+}
+
+/** An item's title as the person knows it: its context's title, else its name; at most 200 characters. */
+function itemTitle(doc: { context?: unknown; name?: unknown }): string {
+  const c = safeParseArtifactContext(doc.context) as Record<string, unknown>;
+  const title = typeof c.title === 'string' && c.title ? c.title : (typeof doc.name === 'string' ? doc.name : '');
+  return title.trim().slice(0, 200);
+}
+
+/** The titles of the items a run reaches, in order, read in the person's session; `known` gives the ones
+ *  already in hand. An item with no title, or one the person cannot read, shows as "Untitled item". */
+async function reachTitles(ids: string[], known: Record<string, string>): Promise<string[]> {
+  return Promise.all(ids.map(async (id) => {
+    if (known[id]) return known[id];
+    try {
+      return itemTitle(await getArtifact(id)) || 'Untitled item';
+    } catch {
+      return 'Untitled item';
+    }
+  }));
+}
+
+/** The items a confirm grants access to, by title. */
+function ReachList({ titles }: { titles: string[] }) {
+  return (
+    <ul className="max-h-48 list-disc overflow-auto pl-5 text-sm" aria-label="Items it reaches">
+      {titles.map((t, i) => <li key={i}>{t}</li>)}
+    </ul>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -359,16 +389,22 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
             await updateArtifact({ ...patch, id: artifact.id } as Parameters<typeof updateArtifact>[0]);
           }
           // A workflow holds its inline steps' grants (FR-007): the person makes the ones it lacks
-          // as they save it. One Origin refuses leaves that step refused at run, in words.
+          // as they save it. Each one Origin refuses is shown to them, with its step and the reason,
+          // and the save's reply names it too, so the view can show it.
+          let text = 'OK';
           if (patch && patch.context !== undefined && artifact.content_type === TRANSFORM_CONTENT_TYPE) {
             const saved = (typeof patch.context === 'string' ? safeParseArtifactContext(patch.context)
               : patch.context) as { run?: unknown };
             const wid = String(artifact.id);
             const links = await listLinks(wid).catch(() => ({}));
-            const refused = await holdStepGrants(wid, saved?.run, links).catch(() => []);
-            if (refused.length) console.warn('the workflow was not given grants on', refused);
+            const refused = await holdStepGrants(wid, saved?.run, links)
+              .catch((e) => [{ id: wid, action: 'grant', reason: e instanceof Error ? e.message : String(e) }]);
+            if (refused.length) {
+              text = `Saved, but its steps were not given these grants:\n${describeRefusals(refused)}`;
+              toast.error(text);
+            }
           }
-          sendResponse(req.id, { content: [{ type: 'text', text: 'OK' }] });
+          sendResponse(req.id, { content: [{ type: 'text', text }] });
         } catch (e) {
           sendError(req.id, -32000, `Update failed: ${e}`);
         }
@@ -554,16 +590,13 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
               : 'Lumen could not say what this timer reaches'}`);
             return;
           }
+          const titles = await reachTitles(resources, { [timerId]: title });
           const approved = await confirmDialog.confirm({
             title: 'Arm this timer?',
             description: 'It will run on its schedule as you, reading, writing and running operations in '
               + 'these items and what they contain, and nowhere else, until you disarm it. You approve it '
               + 'at Origin, in the window that opens next.',
-            customContent: (
-              <pre className="max-h-48 overflow-auto rounded bg-gray-50 p-2 text-xs">
-                {JSON.stringify({ reaches: resources, access: 'read, write and run' }, null, 2)}
-              </pre>
-            ),
+            customContent: <ReachList titles={titles} />,
             confirmLabel: 'Continue at Origin',
             tone: 'warn',
           });
@@ -718,16 +751,13 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
             return;
           }
           const title = String((ctxArg as Record<string, unknown>).title || 'Workflow');
+          const titles = await reachTitles(resources, { [workflowId]: title });
           const approved = await confirmDialog.confirm({
             title: 'Run this workflow now?',
             description: 'It runs once, now, as you, reading, writing and running operations in these items '
               + 'and what they contain, and nowhere else. You approve this one run at Origin, in the window '
               + 'that opens next.',
-            customContent: (
-              <pre className="max-h-48 overflow-auto rounded bg-gray-50 p-2 text-xs">
-                {JSON.stringify({ reaches: resources, access: 'read, write and run, once' }, null, 2)}
-              </pre>
-            ),
+            customContent: <ReachList titles={titles} />,
             confirmLabel: 'Continue at Origin',
             tone: 'warn',
           });
@@ -826,10 +856,7 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         await Promise.all(ids.map(async (id) => {
           try {
             const doc = await getArtifact(id);
-            const c = safeParseArtifactContext(doc.context) as Record<string, unknown>;
-            const title = typeof c.title === 'string' && c.title ? c.title
-              : (typeof doc.name === 'string' ? doc.name : '');
-            out[id] = { title: title.slice(0, 200), content_type: String(doc.content_type ?? '') };
+            out[id] = { title: itemTitle(doc), content_type: String(doc.content_type ?? '') };
           } catch { /* one the person cannot read is left out */ }
         }));
         sendResponse(req.id, { content: [{ type: 'text', text: JSON.stringify({ items: out }) }] });

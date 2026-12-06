@@ -75,7 +75,7 @@ import pathlib
 from typing import Optional
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from agience_chorus._tool_errors import PersonaMCP
 
 from agience_chorus import _egress
 
@@ -379,7 +379,7 @@ async def _store_or_rotate_bearer_token(
         )
 
 
-mcp = FastMCP(
+mcp = PersonaMCP(
     "agience-server-seraph",
     instructions=(
         "You are Seraph, the security, governance, and trust guardian of the Agience platform. "

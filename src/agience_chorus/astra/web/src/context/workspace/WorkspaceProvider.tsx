@@ -5,7 +5,6 @@ import {
 import {
   listWorkspaceArtifacts,
   addArtifactToWorkspace,
-  importCollectionArtifactToWorkspace,
   updateWorkspaceArtifact,
   removeWorkspaceArtifact,
   deleteWorkspaceArtifact,
@@ -23,12 +22,17 @@ import { safeParseArtifactContext, stringifyArtifactContext } from '@/utils/arti
 import { extractInformation } from '../../api/agent';
 import { proxyToolCall } from '../../api/mcp';
 import { errorDetail, refusedWriteDetail } from '../../utils/errorDetail';
+import { isTimeout } from '../../api/api';
 import { announceRemoval } from '../../utils/removal';
-import { addArtifactToCollection } from '../../api/collections';
-import { trashArtifact, untrashArtifact } from '../../api/artifacts';
+import { importAll, notAddedMessage } from '../../utils/importAll';
+import { addToContainer, ArtifactChangedError, readArtifactVersion, trashArtifact, untrashArtifact, updateArtifactAtVersion } from '../../api/artifacts';
+import type { ArtifactVersion } from './WorkspaceContext';
 import { COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE } from '../../utils/content-type';
 import { OPEN_TRASH_EVENT, TRASH_RETENTION_DAYS, announceArtifactChange } from '../../constants/strings';
 import { keyList, keyedIn, keyedNotIn, moveGroup, toggle, unique, without, withoutKey } from '@/display-state/lists';
+
+/** When a create the page stopped waiting for is looked for again in the workspace (ms). */
+const CREATE_RECHECK_MS = [3000, 10000, 30000];
 
 type UpdateArtifactPayload = {
   state?: Artifact['state'];
@@ -71,6 +75,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // editability asked whether it was in the active tab, and the window read it from the list the
   // center panel replaces on every change.
   const [openedArtifacts, setOpenedArtifacts] = useState<Artifact[]>([]);
+  const openedArtifactsRef = useRef<Artifact[]>([]);
+  openedArtifactsRef.current = openedArtifacts;
   const [selectedArtifactIds, setSelectedArtifactIds] = useState<string[]>([]);
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [orderVersion, setOrderVersion] = useState<number | null>(null);
@@ -254,6 +260,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
         return created;
       } catch (err) {
+        if (isTimeout(err)) {
+          // The page stopped waiting, but the create may still be made: say so, and read the
+          // workspace again so it appears once it is.
+          const workspaceId = activeWorkspace.id;
+          toast('Still making the artifact', {
+            description: 'It is taking longer than usual. It will appear here once it is made.',
+          });
+          for (const wait of CREATE_RECHECK_MS) {
+            setTimeout(() => { void refreshArtifacts(workspaceId).catch(() => {}); }, wait);
+          }
+          return null;
+        }
         console.error('Failed to create artifact', err);
         toast.error('Could not create the artifact', {
           description: refusedWriteDetail(err, err instanceof Error ? err.message : 'Unknown error'),
@@ -261,11 +279,48 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return null;
       }
     },
-    [activeWorkspace?.id, artifacts, dialog]
+    [activeWorkspace?.id, artifacts, dialog, refreshArtifacts]
   );
 
+  // The artifact as it is now, merged into what is on screen, at the version it was read.
+  const readVersion = useCallback(async (id: string): Promise<ArtifactVersion> => {
+    const { artifact, etag } = await readArtifactVersion(id);
+    const read = (prev: Artifact[]) => prev.map(c => (String(c.id) === id ? { ...c, ...artifact } as Artifact : c));
+    setArtifacts(read);
+    setOpenedArtifacts(read);
+    return { etag };
+  }, []);
+
+  // A save made from an older version was refused: show the newer artifact and move the
+  // editor's version to it, so its next save is made from what it now shows.
+  const showNewer = useCallback(async (id: string, version: ArtifactVersion) => {
+    toast.error('It was changed elsewhere', { description: 'The newer version is shown; your change was not saved.' });
+    try {
+      version.etag = (await readVersion(id)).etag;
+    } catch (err) {
+      console.error('Failed to read the newer version', err);
+    }
+  }, [readVersion]);
+
+  // What an archive says, from any entry point: what was archived, and Undo while there is still
+  // something on screen to undo. A bulk archive says it once for the whole selection.
+  const announceArchived = useCallback((ids: string[], what: string) => {
+    const workspaceId = activeWorkspace?.id;
+    if (!workspaceId || ids.length === 0) return;
+    toast(`Archived ${what}`, {
+      description: ids.length === 1 ? 'It no longer appears in this workspace.' : 'They no longer appear in this workspace.',
+      action: { label: 'Undo', onClick: () => {
+        void Promise.all(ids.map((id) => updateWorkspaceArtifact(workspaceId, id, { state: 'live' })
+          .then(() => { announceArtifactChange({ id, state: 'live' }); })))
+          .then(() => refreshArtifacts(workspaceId))
+          .catch(() => { toast.error(ids.length === 1 ? 'Could not restore the artifact' : 'Could not restore every artifact'); });
+      } },
+    });
+  }, [activeWorkspace?.id, refreshArtifacts]);
+
   const updateArtifact = useCallback(
-    async (patchIn: Partial<Artifact>): Promise<boolean> => {
+    async (patchIn: Partial<Artifact>, version?: ArtifactVersion,
+      options?: { announce?: boolean }): Promise<boolean> => {
       if (!activeWorkspace?.id) return false;
 
       // An archived artifact is read-only: the store answers an edit to it with 404, and the
@@ -296,11 +351,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
       try {
         // An update that issues a Key's token answers it once: shown, then kept out of the store.
-        const { record: updated, issued } = takeIssued(await updateWorkspaceArtifact(
-          activeWorkspace.id,
-          String(patchIn.id),
-          payload
-        ));
+        let written;
+        if (version) {
+          const saved = await updateArtifactAtVersion(String(patchIn.id), payload, version.etag);
+          version.etag = saved.etag;
+          written = saved.artifact;
+        } else {
+          written = await updateWorkspaceArtifact(activeWorkspace.id, String(patchIn.id), payload);
+        }
+        const { record: updated, issued } = takeIssued(written);
         await showIssued(dialog, issued);
         const confirmed = (prev: Artifact[]) =>
           prev.map(c => (String(c.id) === String(patchIn.id)
@@ -313,20 +372,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           // Restored from the archived listing: the live list never held it, so read it again.
           await refreshArtifacts(activeWorkspace.id);
         }
-        if (archiving) {
-          // Archived artifacts leave the workspace's listing, so say where it went and offer the
-          // way back while there is still something on screen to undo.
-          const id = String(patchIn.id);
-          toast(`Archived "${artifactTitle(current)}"`, {
-            description: 'It no longer appears in this workspace.',
-            action: { label: 'Undo', onClick: () => { void updateWorkspaceArtifact(activeWorkspace.id, id, { state: 'live' })
-              .then(() => { announceArtifactChange({ id, state: 'live' }); return refreshArtifacts(activeWorkspace.id); }).catch(() => {
-                toast.error('Could not restore the artifact');
-              }); } },
-          });
+        if (archiving && options?.announce !== false) {
+          // Archived artifacts leave the workspace's listing, so say where it went.
+          announceArchived([String(patchIn.id)], `"${artifactTitle(current)}"`);
         }
         return true;
       } catch (err) {
+        if (version && err instanceof ArtifactChangedError) {
+          await showNewer(String(patchIn.id), version);
+          return false;
+        }
         console.error('Failed to update artifact', err);
         toast.error(archiving ? 'Could not archive the artifact' : 'Could not save the artifact', {
           description: current
@@ -339,7 +394,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [activeWorkspace?.id, artifacts, openedArtifacts, displayedArtifacts, refreshArtifacts, dialog]
+    [activeWorkspace?.id, artifacts, openedArtifacts, displayedArtifacts, refreshArtifacts, dialog, showNewer, announceArchived]
   );
 
 
@@ -386,14 +441,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const writeDocument = useCallback(
-    async (id: string, content: string, pastes: string): Promise<string | null> => {
+    async (id: string, content: string, pastes: string, version?: ArtifactVersion): Promise<string | null> => {
       // Astra's write_document keeps the authorship record (FR-044) beside the text it writes.
-      let answer: { status?: string; reason?: string; context?: unknown } = {};
+      let answer: { status?: string; reason?: string; authorship?: unknown; etag?: string } = {};
       try {
-        const result = await proxyToolCall('write_document', { artifact_id: id, content, pastes }, 'astra');
+        const result = await proxyToolCall('write_document',
+          { artifact_id: id, content, pastes, if_match: version?.etag ?? '' }, 'astra');
         answer = JSON.parse(result.content?.[0]?.text ?? '{}');
       } catch (err) {
         answer = { status: 'error', reason: err instanceof Error ? err.message : 'Unknown error' };
+      }
+      if (answer.status === 'conflict' && version) {
+        await showNewer(id, version);
+        return null;
       }
       if (answer.status !== 'ok') {
         toast.error('Could not save the artifact', {
@@ -402,14 +462,37 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         });
         return null;
       }
-      const patch = { id, content, context: JSON.stringify(answer.context ?? {}) };
-      const saved = (prev: Artifact[]) => prev.map(c => (String(c.id) === id ? { ...c, ...patch } as Artifact : c));
+      if (version && answer.etag) version.etag = answer.etag;
+      // Astra writes the text alone: it reads as a narrowed delegation, which is not shown the
+      // person's sealed keys, the title among them. The record it answers with is kept here, in
+      // the person's own copy of the context, and stored by the person's own write (B-6217).
+      const authorship = answer.authorship;
+      const withRecord = (context: unknown) => {
+        const ctx = safeParseArtifactContext(context);
+        return stringifyArtifactContext(authorship === undefined ? ctx : { ...ctx, authorship });
+      };
+      const mine = [...artifactsRef.current, ...openedArtifactsRef.current].find(c => String(c.id) === id);
+      const patch = { id, content, context: withRecord(mine?.context) };
+      const saved = (prev: Artifact[]) => prev.map(c => (String(c.id) === id
+        ? { ...c, content, context: withRecord(c.context) } as Artifact : c));
       setArtifacts(saved);
       setOpenedArtifacts(saved);
+      if (authorship !== undefined) {
+        try {
+          if (version) {
+            version.etag = (await updateArtifactAtVersion(id, { context: patch.context }, version.etag)).etag;
+          } else if (activeWorkspace?.id) {
+            await updateWorkspaceArtifact(activeWorkspace.id, id, { context: patch.context });
+          }
+        } catch (err) {
+          toast.error('The text is saved, but not who wrote it', { description: errorDetail(err, 'Unknown error') });
+          return null;
+        }
+      }
       announceArtifactChange(patch);
       return patch.context;
     },
-    []
+    [showNewer, activeWorkspace?.id]
   );
 
   const removeArtifact = useCallback(
@@ -419,7 +502,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const workspaceId = activeWorkspace.id;
         announceRemoval(await removeWorkspaceArtifact(workspaceId, String(id)), {
           from: activeWorkspace.name || 'this workspace',
-          relink: () => addArtifactToCollection(workspaceId, String(id)),
+          relink: () => addToContainer(workspaceId, String(id)),
           after: () => { void refreshArtifacts(workspaceId); },
         });
         setArtifacts(prev => withoutKey(withoutKey(prev, c => c.id, id), c => c.root_id, id));
@@ -510,13 +593,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // Each lands just before the member at insertIndex; Mantle computes the order key.
       // Sequential, so the dropped order holds.
       const beforeId = artifacts[insertIndex]?.id;
-      for (const rootId of rootIds) {
-        try {
-          await importCollectionArtifactToWorkspace(workspaceId, rootId, beforeId ? String(beforeId) : undefined);
-        } catch {
-          // Ignore: not readable / already exists / etc
-        }
-      }
+      const failed = await importAll(workspaceId, rootIds, beforeId ? String(beforeId) : undefined);
+      if (failed.length) toast.error(notAddedMessage(failed.length, rootIds.length));
 
       try {
         await refreshArtifacts(workspaceId);
@@ -649,11 +727,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       addExistingArtifact,
       patchArtifactLocally,
       createArtifact,
+      readVersion,
       updateArtifact,
       writeDocument,
       removeArtifact,
       deleteArtifact,
       announceTrashed,
+      announceArchived,
       discardArtifact,
       moveArtifacts,
       importArtifactsByRootIds,
@@ -677,11 +757,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       addExistingArtifact,
       patchArtifactLocally,
       createArtifact,
+      readVersion,
       updateArtifact,
       writeDocument,
       removeArtifact,
       deleteArtifact,
       announceTrashed,
+      announceArchived,
       discardArtifact,
       moveArtifacts,
       importArtifactsByRootIds,

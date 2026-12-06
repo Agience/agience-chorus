@@ -83,10 +83,13 @@ vi.mock('@/api/jobGrants', () => ({
   approveRunAtOrigin: (...args: unknown[]) => approveRunMock(...args),
   revokeAtOrigin: (...args: unknown[]) => revokeAtOriginMock(...args),
 }));
-const holdStepGrantsMock = vi.fn(async (..._args: unknown[]) => [] as string[]);
-vi.mock('@/api/stepGrants', () => ({
+const holdStepGrantsMock = vi.fn(async (..._args: unknown[]) => [] as Array<{ id: string; action: string; reason: string }>);
+vi.mock('@/api/stepGrants', async (orig) => ({
+  describeRefusals: ((await orig()) as { describeRefusals: unknown }).describeRefusals,
   holdStepGrants: (...args: unknown[]) => holdStepGrantsMock(...args),
 }));
+const toastError = vi.fn();
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: (...a: unknown[]) => toastError(...a) } }));
 vi.mock('@/api/apiKeys', async (orig) => ({
   keyExpiry: ((await orig()) as { keyExpiry: unknown }).keyExpiry,
 }));
@@ -441,6 +444,25 @@ describe('McpAppHost', () => {
       expect(listLinksMock).toHaveBeenCalledWith('wf-1');
     });
 
+    it('a step grant Origin refuses at save is shown to the person, with its step and the reason', async () => {
+      updateArtifactMock.mockResolvedValue(undefined);
+      toastError.mockClear();
+      holdStepGrantsMock.mockResolvedValueOnce([{ id: 'note-1', action: 'read', reason: 'you may not grant this' }]);
+      listLinksMock.mockResolvedValueOnce({ 's1.artifact_id': 'note-1' });
+      const run = { type: 'workflow', steps: [{ operator_id: 'op-1', arguments: { a: '@link.s1.artifact_id' } }] };
+      const { container } = render(
+        <McpAppHost artifact={makeArtifact({ id: 'wf-1', content_type: 'application/vnd.agience.transform+json' })} html="" />,
+      );
+      const { posted, dispatchFromIframe } = wireIframe(container);
+      dispatchFromIframe({ jsonrpc: '2.0', id: 53, method: 'tools/call',
+        params: { name: 'update_artifact', arguments: { patch: { context: JSON.stringify({ run }) } } } });
+      await waitFor(() => expect(posted.some((p) => (p.message as { id?: number }).id === 53)).toBe(true));
+      const reply = posted.find((p) => (p.message as { id?: number }).id === 53)!;
+      const text = ((reply.message as { result: { content: Array<{ text: string }> } }).result.content[0].text);
+      expect(text).toContain('note-1 (read): you may not grant this');
+      expect(toastError).toHaveBeenCalledWith(text);
+    });
+
     it("a save that is not a workflow's context makes no grant", async () => {
       updateArtifactMock.mockResolvedValue(undefined);
       holdStepGrantsMock.mockClear();
@@ -719,6 +741,30 @@ describe('McpAppHost', () => {
       expect(approveRunMock).toHaveBeenCalledWith('wf-1', ['wf-1', 'op-read', 'note-1'], 'Digest');
       expect(proxyToolCallMock).toHaveBeenCalledWith('run_workflow_now',
         { workflow_id: 'wf-1', job: 'lumen.run.wf-1.ab12', job_grant: 'jg-r', context: ctx }, 'lumen');
+    });
+
+    it('names what the run reaches by title in its confirm, with no raw JSON or ids (B-2100)', async () => {
+      listLinksMock.mockResolvedValueOnce({ 's2.artifact_id': 'note-1' });
+      proxyToolCallMock.mockImplementation(async (name: string) => ({ content: [{ type: 'text', text: JSON.stringify(
+        name === 'workflow_reach' ? { resources: ['wf-1', 'op-read', 'note-1', 'gone-9'] } : { status: 'completed' }) }] }));
+      getArtifactMock.mockImplementation(async (id: string) => {
+        if (id === 'op-read') return { id, context: JSON.stringify({ title: 'Read the inbox' }) };
+        if (id === 'note-1') return { id, name: 'Evidence.md', context: '{}' };
+        throw new Error('404');
+      });
+      approveRunMock.mockResolvedValue({ job: 'lumen.run.wf-1.ab12', grantId: 'jg-r' });
+      const ctx = { title: 'Digest', run: { type: 'workflow', steps: [] } };
+      const { container, confirmMock } = renderWithConfirm(
+        <McpAppHost artifact={makeArtifact({ id: 'wf-1' })} html="" />, [true]);
+      const { posted, dispatchFromIframe } = wireIframe(container);
+      dispatchFromIframe({ jsonrpc: '2.0', id: 73, method: 'tools/call', params: { name: 'run_now', arguments: { context: ctx } } });
+      await waitFor(() => expect(responseFor(posted, 73)?.result).toBeDefined());
+      const shown = render(<>{confirmMock.mock.calls[0][0].customContent}</>).container;
+      expect(Array.from(shown.querySelectorAll('li')).map((li) => li.textContent))
+        .toEqual(['Digest', 'Read the inbox', 'Evidence.md', 'Untitled item']);
+      expect(shown.textContent).not.toMatch(/wf-1|op-read|note-1|gone-9|[{}"]/);
+      expect(shown.querySelector('pre')).toBeNull();
+      expect(getArtifactMock).not.toHaveBeenCalledWith('wf-1');
     });
 
     it('runs nothing when the person does not continue', async () => {

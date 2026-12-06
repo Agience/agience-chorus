@@ -6,8 +6,7 @@
 // workspaces.ts and collections.ts call their own container-scoped routes; both sets of
 // endpoints operate on the same underlying artifacts and grants.
 
-import { get, getList, post, patch, del } from './api';
-import { changeGrant, revokeGrant, type GrantInput } from './authority';
+import api, { get, getList, post, patch, del, isTimeout } from './api';
 import type { ArtifactResponse } from './types/artifact';
 import type { GrantResponse } from './types/grant';
 import type { SearchResponse } from './types/search';
@@ -18,9 +17,30 @@ import type { InvokeResponse } from './types/invoke';
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Make a new artifact from `body`: Crystal names it as its type declares when its writer named
- * it nowhere (it writes nothing), and Mantle makes it in the person's own session. */
+ * it nowhere (it writes nothing), and Mantle makes it in the person's own session.
+ *
+ * Each call sends a fresh `create_key`. Mantle derives the artifact's id from the owner and that
+ * key, so the same create sent again answers with the artifact it already made. When the page
+ * stops waiting, or Mantle answers 409 because the same create is still being stored, the same
+ * body is sent once more. A 409 on that second send after the page stopped waiting means the first
+ * create is still being stored, so the timeout is thrown and the page says it is still being made;
+ * any other error on the second send is thrown as it comes. */
 export async function namedCreate<T = ArtifactResponse>(body: Record<string, unknown>): Promise<T> {
-  return post<T>('/artifacts', await post<Record<string, unknown>>('/types/name', body));
+  const named = await post<Record<string, unknown>>('/types/name', body);
+  const keyed = { ...named, create_key: crypto.randomUUID() };
+  try {
+    return await post<T>('/artifacts', keyed);
+  } catch (err) {
+    const status = (err as { response?: { status?: number } } | null)?.response?.status;
+    if (!isTimeout(err) && status !== 409) throw err;
+    try {
+      return await post<T>('/artifacts', keyed);
+    } catch (again) {
+      const againStatus = (again as { response?: { status?: number } } | null)?.response?.status;
+      if (isTimeout(err) && againStatus === 409) throw err;
+      throw again;
+    }
+  }
 }
 
 /** Create an artifact within a container (workspace or collection). */
@@ -48,6 +68,45 @@ export function updateArtifact<T = ArtifactResponse>(
   updates: object,
 ): Promise<T> {
   return patch<T>(`/artifacts/${artifactId}`, updates);
+}
+
+/** An artifact as read, with the ETag of the version read. */
+export interface ArtifactAtVersion<T = ArtifactResponse> {
+  artifact: T;
+  etag: string;
+}
+
+/** Read an artifact with the ETag of the version read, to send back as If-Match on a save. */
+export async function readArtifactVersion(artifactId: string): Promise<ArtifactAtVersion> {
+  const res = await api.get<ArtifactResponse>(`/artifacts/${artifactId}`);
+  return { artifact: res.data, etag: String(res.headers?.etag ?? '') };
+}
+
+/** Mantle refused a save made at a version that is no longer the current one (412). */
+export class ArtifactChangedError extends Error {
+  constructor(public readonly etag: string) {
+    super('The artifact changed since that version.');
+    this.name = 'ArtifactChangedError';
+  }
+}
+
+/** Update an artifact only if it is still at `ifMatch`; resolves with the new version's ETag.
+ * A stale `ifMatch` rejects with {@link ArtifactChangedError}. An empty `ifMatch` writes over
+ * whatever version is current. */
+export async function updateArtifactAtVersion<T = ArtifactResponse>(
+  artifactId: string,
+  updates: object,
+  ifMatch: string,
+): Promise<ArtifactAtVersion<T>> {
+  try {
+    const res = await api.patch<T>(`/artifacts/${artifactId}`, updates,
+      ifMatch ? { headers: { 'If-Match': ifMatch } } : undefined);
+    return { artifact: res.data, etag: String(res.headers?.etag ?? '') };
+  } catch (err) {
+    const res = (err as { response?: { status?: number; headers?: Record<string, string> } }).response;
+    if (res?.status === 412) throw new ArtifactChangedError(String(res.headers?.etag ?? ''));
+    throw err;
+  }
 }
 
 /** Delete an artifact for good. Delete as a person means it is {@link trashArtifact}. */
@@ -84,6 +143,22 @@ export function getChildren(
  * Analogous to createArtifact but semantically represents adding an existing
  * concept (e.g. importing a collection artifact into a workspace).
  */
+/**
+ * Link an existing artifact into a container (workspace or collection). It links, it does not
+ * copy. With `beforeId`, it lands just before that member; Mantle computes the order key.
+ */
+export function addToContainer(
+  containerId: string,
+  sourceArtifactId: string,
+  beforeId?: string,
+): Promise<ArtifactResponse> {
+  return post(`/artifacts`, {
+    container_id: containerId,
+    source_artifact_id: sourceArtifactId,
+    ...(beforeId ? { before_id: beforeId } : {}),
+  });
+}
+
 export function addItemToContainer(
   containerId: string,
   context: string,
@@ -201,23 +276,7 @@ export function searchArtifacts(
 // Grant management
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Get a single grant by ID. */
-export function getGrant(grantId: string): Promise<GrantResponse> {
-  return get(`/grants/${grantId}`);
-}
-
-/** Change a grant: restated at Origin, in the person's Origin session (review 12). */
-export function updateGrant(
-  grant: GrantResponse,
-  updates: Record<string, unknown>,
-): Promise<GrantResponse> {
-  return changeGrant(grant, updates as GrantInput & { state?: string });
-}
-
-/** Revoke a grant at Origin. */
-export function deleteGrant(grant: GrantResponse): Promise<void> {
-  return revokeGrant(grant);
-}
+// Grants are read, made, changed and revoked through collections.ts.
 
 /** Claim an invite grant using its token. */
 /** Claim an invite: at Origin, in the claimant's Origin session (review 12), never at Mantle. */

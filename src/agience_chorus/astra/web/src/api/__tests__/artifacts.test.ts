@@ -3,27 +3,31 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../api', () => ({
+  default: { get: vi.fn(), patch: vi.fn() },
   get: vi.fn(),
   getList: vi.fn(),
   post: vi.fn(),
   patch: vi.fn(),
   del: vi.fn(),
+  isTimeout: (err: { code?: string; response?: unknown } | null) =>
+    !!err && !err.response && (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT'),
 }));
 
-import { get, getList, post, patch, del } from '../api';
+import api, { get, getList, post, patch, del } from '../api';
 import {
+  ArtifactChangedError,
+  readArtifactVersion,
+  updateArtifactAtVersion,
   createArtifact,
   getArtifact,
   updateArtifact,
   deleteArtifact,
   trashArtifact,
   listTrash,
+  addToContainer,
   addItemToContainer,
   invokeArtifact,
   searchArtifacts,
-  getGrant,
-  updateGrant,
-  deleteGrant,
   claimInvite,
   acceptGrant,
 } from '../artifacts';
@@ -37,6 +41,55 @@ const mockGetList = getList as ReturnType<typeof vi.fn>;
 describe('api/artifacts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('a save at a version', () => {
+    const axiosGet = api.get as unknown as ReturnType<typeof vi.fn>;
+    const axiosPatch = api.patch as unknown as ReturnType<typeof vi.fn>;
+
+    it('reads the artifact with the ETag of the version read', async () => {
+      axiosGet.mockResolvedValue({ data: { id: 'a1' }, headers: { etag: '"v1"' } });
+      await expect(readArtifactVersion('a1')).resolves.toEqual({ artifact: { id: 'a1' }, etag: '"v1"' });
+      expect(axiosGet).toHaveBeenCalledWith('/artifacts/a1');
+    });
+
+    it('sends the ETag it read as If-Match and answers the new one', async () => {
+      axiosPatch.mockResolvedValue({ data: { id: 'a1' }, headers: { etag: '"v2"' } });
+      const saved = await updateArtifactAtVersion('a1', { content: 'x' }, '"v1"');
+      expect(axiosPatch).toHaveBeenCalledWith('/artifacts/a1', { content: 'x' }, { headers: { 'If-Match': '"v1"' } });
+      expect(saved.etag).toBe('"v2"');
+    });
+
+    it('answers a stale version with the current ETag', async () => {
+      axiosPatch.mockRejectedValue({ response: { status: 412, headers: { etag: '"v3"' } } });
+      const refused = updateArtifactAtVersion('a1', { content: 'x' }, '"v1"');
+      await expect(refused).rejects.toBeInstanceOf(ArtifactChangedError);
+      await expect(refused).rejects.toMatchObject({ etag: '"v3"' });
+    });
+
+    it('two editors at one version: the first save lands, the second is refused and reads the newer one', async () => {
+      // One stored artifact, versioned the way Mantle versions it: a save at a stale If-Match is a 412.
+      const stored = { version: 1, content: 'base' };
+      const tag = () => `"v${stored.version}"`;
+      axiosGet.mockImplementation(async () => ({ data: { id: 'a1', content: stored.content }, headers: { etag: tag() } }));
+      axiosPatch.mockImplementation(async (_url: string, body: { content: string }, cfg: { headers: Record<string, string> }) => {
+        if (cfg.headers['If-Match'] !== tag()) throw { response: { status: 412, headers: { etag: tag() } } };
+        stored.version += 1;
+        stored.content = body.content;
+        return { data: { id: 'a1', content: stored.content }, headers: { etag: tag() } };
+      });
+
+      const first = await readArtifactVersion('a1');
+      const second = await readArtifactVersion('a1');
+      expect(second.etag).toBe(first.etag);
+
+      await expect(updateArtifactAtVersion('a1', { content: 'first' }, first.etag)).resolves.toMatchObject({ etag: '"v2"' });
+      await expect(updateArtifactAtVersion('a1', { content: 'second' }, second.etag)).rejects.toBeInstanceOf(ArtifactChangedError);
+      expect(stored.content).toBe('first');
+
+      const newer = await readArtifactVersion('a1');
+      expect(newer).toEqual({ artifact: { id: 'a1', content: 'first' }, etag: '"v2"' });
+    });
   });
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -56,7 +109,7 @@ describe('api/artifacts', () => {
         context: '{"title":"Hello"}',
         content: 'body text',
       });
-      expect(mockPost).toHaveBeenNthCalledWith(2, '/artifacts', named);
+      expect(mockPost).toHaveBeenNthCalledWith(2, '/artifacts', { ...named, create_key: expect.any(String) });
       expect(result).toEqual(artifact);
     });
 
@@ -67,6 +120,68 @@ describe('api/artifacts', () => {
 
       const [, body] = mockPost.mock.calls[0];
       expect(body.content).toBeUndefined();
+    });
+  });
+
+  describe('a create sent again', () => {
+    const named = { container_id: 'ws-1', context: '{}', name: 'Untitled' };
+    const artifact = { id: 'art-1', name: 'Untitled' };
+    const timedOut = () => Object.assign(new Error('timeout of 30000ms exceeded'), { code: 'ECONNABORTED' });
+    const conflict = () => Object.assign(new Error('Request failed with status code 409'), { response: { status: 409 } });
+    const creates = () => mockPost.mock.calls.filter(([url]) => url === '/artifacts');
+
+    it('the page stopped waiting: the same body goes again with the same create_key, and resolves with the artifact', async () => {
+      mockPost.mockResolvedValueOnce(named).mockRejectedValueOnce(timedOut()).mockResolvedValueOnce(artifact);
+
+      await expect(createArtifact('ws-1', '{}')).resolves.toEqual(artifact);
+
+      const [first, second] = creates();
+      expect(creates()).toHaveLength(2);
+      expect(first[1].create_key).toEqual(expect.any(String));
+      expect(second[1]).toEqual(first[1]);
+      expect(mockPost.mock.calls.filter(([url]) => url === '/types/name')).toHaveLength(1);
+    });
+
+    it('a 409 then a 200 resolves with the artifact', async () => {
+      mockPost.mockResolvedValueOnce(named).mockRejectedValueOnce(conflict()).mockResolvedValueOnce(artifact);
+
+      await expect(createArtifact('ws-1', '{}')).resolves.toEqual(artifact);
+
+      const [first, second] = creates();
+      expect(second[1].create_key).toBe(first[1].create_key);
+    });
+
+    it('a 409 after the page stopped waiting means the first create is still being stored: the timeout is thrown', async () => {
+      mockPost.mockResolvedValueOnce(named).mockRejectedValueOnce(timedOut()).mockRejectedValueOnce(conflict());
+
+      await expect(createArtifact('ws-1', '{}')).rejects.toMatchObject({ code: 'ECONNABORTED' });
+      expect(creates()).toHaveLength(2);
+    });
+
+    it('a 409 on both sends is a real conflict and is thrown', async () => {
+      mockPost.mockResolvedValueOnce(named).mockRejectedValueOnce(conflict()).mockRejectedValueOnce(conflict());
+
+      await expect(createArtifact('ws-1', '{}')).rejects.toMatchObject({ response: { status: 409 } });
+      expect(creates()).toHaveLength(2);
+    });
+
+    it('an error Mantle answered with is thrown at once, not sent again', async () => {
+      mockPost.mockResolvedValueOnce(named)
+        .mockRejectedValueOnce(Object.assign(new Error('forbidden'), { response: { status: 403 } }));
+
+      await expect(createArtifact('ws-1', '{}')).rejects.toMatchObject({ response: { status: 403 } });
+      expect(creates()).toHaveLength(1);
+    });
+
+    it('two separate creates send different keys', async () => {
+      mockPost.mockResolvedValueOnce(named).mockResolvedValueOnce(artifact)
+        .mockResolvedValueOnce(named).mockResolvedValueOnce(artifact);
+
+      await createArtifact('ws-1', '{}');
+      await createArtifact('ws-1', '{}');
+
+      const [first, second] = creates();
+      expect(first[1].create_key).not.toBe(second[1].create_key);
     });
   });
 
@@ -121,6 +236,21 @@ describe('api/artifacts', () => {
     });
   });
 
+  describe('addToContainer', () => {
+    it('POSTs /artifacts with container_id and source_artifact_id', async () => {
+      mockPost.mockResolvedValueOnce({ id: 'v2', root_id: 'r1' });
+      const res = await addToContainer('c1', 'v1');
+      expect(mockPost).toHaveBeenCalledWith('/artifacts', { container_id: 'c1', source_artifact_id: 'v1' });
+      expect(res.id).toBe('v2');
+    });
+
+    it('sends before_id when given', async () => {
+      mockPost.mockResolvedValueOnce({ id: 'v3' });
+      await addToContainer('ws-1', 'r1', 'm-2');
+      expect(mockPost).toHaveBeenCalledWith('/artifacts', { container_id: 'ws-1', source_artifact_id: 'r1', before_id: 'm-2' });
+    });
+  });
+
   describe('addItemToContainer', () => {
     it('is named at Crystal, then made at /artifacts — same shape as createArtifact', async () => {
       mockPost.mockResolvedValueOnce({ container_id: 'col-1', context: '{"title":"Imported"}', content: 'some content' })
@@ -132,6 +262,7 @@ describe('api/artifacts', () => {
         container_id: 'col-1',
         context: '{"title":"Imported"}',
         content: 'some content',
+        create_key: expect.any(String),
       });
     });
 
@@ -242,34 +373,9 @@ describe('api/artifacts', () => {
       const artifacts = await import('../artifacts');
       const collections = await import('../collections');
       expect('createGrant' in artifacts).toBe(false);
+      // Grants are read, changed and revoked through collections.ts only.
+      for (const name of ['getGrant', 'updateGrant', 'deleteGrant']) expect(name in artifacts).toBe(false);
       expect('resendInvite' in collections).toBe(false);
-    });
-  });
-
-  describe('getGrant', () => {
-    it('GETs /grants/{id}', async () => {
-      const grant = { id: 'g-1', can_read: true };
-      mockGet.mockResolvedValueOnce(grant);
-
-      const result = await getGrant('g-1');
-
-      expect(mockGet).toHaveBeenCalledWith('/grants/g-1');
-      expect(result).toEqual(grant);
-    });
-  });
-
-  describe('updateGrant and deleteGrant', () => {
-    it('refuse a row Mantle listed, sending nothing anywhere (round 13)', async () => {
-      const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
-      vi.stubGlobal('fetch', fetchMock);
-      const prior = { id: 'g-1', resource_id: 'col-1', grantee_type: 'user', grantee_id: 'u-1',
-                      can_read: true } as never;
-      await expect(updateGrant(prior, { can_update: true })).rejects.toThrow(/Origin/);
-      await expect(deleteGrant(prior)).rejects.toThrow(/Origin/);
-      expect(mockPatch).not.toHaveBeenCalled();
-      expect(mockDel).not.toHaveBeenCalled();
-      expect(fetchMock).not.toHaveBeenCalled();
-      vi.unstubAllGlobals();
     });
   });
 

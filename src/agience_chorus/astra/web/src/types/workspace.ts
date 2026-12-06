@@ -1,7 +1,6 @@
 /**
- * Shared workspace types used across the application, kept in their own
- * module so multiple components can import them without depending on
- * SidebarEnhanced.
+ * Shared workspace types used across the application, in their own module so
+ * any component can import them without importing another component.
  */
 
 /** Describes the currently-active content source displayed in the workspace panel. */

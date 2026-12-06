@@ -4,7 +4,7 @@ import { COLLECTION_CONTENT_TYPE } from '@/utils/content-type';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 import { FolderOpen, Search } from 'lucide-react';
 import { listCollections, listVisibleOfTypes } from '../../api/collections';
-import toast from 'react-hot-toast';
+import { toast } from 'sonner';
 
 interface BindingPickerProps {
   open: boolean;

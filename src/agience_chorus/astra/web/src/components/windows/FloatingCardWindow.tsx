@@ -3,11 +3,13 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { besideRect, type OpenArtifactOptions, type WindowRect } from '@/utils/windowPlacement';
 import { X, FolderOpen, Info, Pencil, Tag, Calendar, Folder, Layers, History, Share2, Copy } from 'lucide-react';
 import { useShare } from '@/context/share/useShare';
+import { allows } from '@/utils/artifact-permissions';
 import { HistoryPanel } from './HistoryPanel';
 import { IconButton } from '@/components/ui/icon-button';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useWorkspaces } from '@/hooks/useWorkspaces';
 import type { Artifact } from '@/context/workspace/workspace.types';
+import type { ArtifactVersion } from '@/context/workspace/WorkspaceContext';
 import { safeParseArtifactContext, stringifyArtifactContext } from '@/utils/artifactContext';
 import type { ArtifactContext } from '@/utils/artifactContext';
 import { getContentType } from '@/registry/content-types';
@@ -22,7 +24,8 @@ import { CollectionPicker } from '@/components/modals/CollectionPicker';
 import { BindingPicker } from '@/components/modals/BindingPicker';
 import { copyId } from '@/utils/copyId';
 import { useDebouncedSave } from '@/hooks/useDebouncedSave';
-import { addArtifactToCollection, changeMemberships } from '@/api/collections';
+import { changeMemberships } from '@/api/collections';
+import { addArtifactsToCollection } from '@/utils/addToCollection';
 import { errorDetail } from '@/utils/errorDetail';
 import { getChildren } from '@/api/artifacts';
 import { readUiResource } from '@/api/mcp';
@@ -38,7 +41,7 @@ type Rect = { x: number; y: number; w: number; h: number };
 
 // ─── Context Panel ───────────────────────────────────────────────────────────
 
-function ContextPanel({ artifact }: { artifact: Artifact }) {
+function ContextPanel({ artifact, version }: { artifact: Artifact; version: ArtifactVersion }) {
 	const { updateArtifact, isEditable } = useWorkspace();
 	const isReadOnly = !isEditable(artifact);
 
@@ -74,7 +77,7 @@ function ContextPanel({ artifact }: { artifact: Artifact }) {
 			return updateArtifact({
 				id: String(artifact.id),
 				context: stringifyArtifactContext(updatedContext),
-			});
+			}, version);
 		},
 		enabled: !isReadOnly,
 	});
@@ -440,8 +443,11 @@ export default function FloatingCardWindow(props: {
 	const share = useShare();
 	const containerRef = useRef<HTMLDivElement>(null);
 
-	const { artifacts, openedArtifacts, displayedArtifacts = [], updateArtifact, isEditable } = useWorkspace();
+	const { artifacts, openedArtifacts, displayedArtifacts = [], updateArtifact, isEditable, readVersion } = useWorkspace();
 	const { updateWorkspace, activeWorkspaceId } = useWorkspaces();
+	// The version this window's copy was read at. Its title, context and content saves are all made
+	// from it, and each moves it on, so one window never refuses its own save.
+	const versionRef = useRef<ArtifactVersion>({ etag: '' });
 
 	const artifact = useMemo(() => {
 		const same = (c: Artifact) => String(c.id) === String(artifactId);
@@ -569,6 +575,15 @@ export default function FloatingCardWindow(props: {
 	const isArtifactWritable = isEditable(artifact);
 	const [localTitle, setLocalTitle] = useState(title);
 
+	useEffect(() => {
+		if (!isArtifactWritable) return;
+		let live = true;
+		readVersion(String(artifactId))
+			.then(v => { if (live) versionRef.current.etag = v.etag; })
+			.catch(err => console.error('[FloatingCardWindow] read version failed', err));
+		return () => { live = false; };
+	}, [artifactId, isArtifactWritable, readVersion]);
+
 	const titleFieldRef = useRef<HTMLTextAreaElement>(null);
 
 	// The header is the artifact's one title. A title stored from anywhere else (an API
@@ -588,7 +603,7 @@ export default function FloatingCardWindow(props: {
 			if (!(await updateArtifact({
 				id: String(artifact.id),
 				context: stringifyArtifactContext({ ...ctx, title: savedTitle }),
-			}))) return false;
+			}, versionRef.current))) return false;
 			const linkedWorkspaceId =
 				(ctx.workspace_id as string | undefined) ||
 				(ctx.workspaceId as string | undefined);
@@ -643,10 +658,8 @@ export default function FloatingCardWindow(props: {
 	const handleAssignToCollection = useCallback(async (collectionId: string, dt: DataTransfer) => {
 		const { ids } = parseDragPayload(dt);
 		if (!ids.length) return;
-
-		for (const draggedId of ids) {
-			await addArtifactToCollection(collectionId, draggedId);
-		}
+		// One membership call; refusals are shown there and the collection's views list it again.
+		await addArtifactsToCollection(collectionId, ids);
 	}, [parseDragPayload]);
 
 	// ─── Window drag / resize ────────────────────────────────────────────────
@@ -879,6 +892,7 @@ export default function FloatingCardWindow(props: {
 				<Suspense fallback={<div className="flex items-center justify-center h-full text-sm text-gray-400">Loading...</div>}>
 					<LazyViewer
 						artifact={artifact}
+						version={versionRef.current}
 						mode={contentType?.defaultMode || 'floating'}
 						state={isArchived ? 'view' : viewState}
 						onOpenCollection={onOpenCollection}
@@ -967,8 +981,8 @@ export default function FloatingCardWindow(props: {
 						<FolderOpen />
 					</IconButton>
 
-					{/* Share this artifact (FR-030): first-party, by this window's artifact id. */}
-					{share && artifact?.id && (
+					{/* Share this artifact (FR-030), where Mantle allows the caller to share it. */}
+					{share && artifact?.id && allows(artifact, 'share') && (
 						<IconButton
 							size="sm"
 							variant="ghost"
@@ -1108,7 +1122,7 @@ export default function FloatingCardWindow(props: {
 			{/* Body */}
 			<div className="flex-1 overflow-hidden">
 				{activePanel === 'context' && artifact ? (
-					<ContextPanel artifact={artifact} />
+					<ContextPanel artifact={artifact} version={versionRef.current} />
 				) : activePanel === 'collections' && artifact ? (
 					<CollectionsPanel artifact={artifact} />
 				) : activePanel === 'history' && artifact ? (

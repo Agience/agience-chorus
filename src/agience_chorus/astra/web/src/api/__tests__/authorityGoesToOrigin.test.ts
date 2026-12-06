@@ -30,12 +30,15 @@ afterEach(() => {
 describe('authority goes to Origin, in the person\'s Origin session', () => {
   // Round 13: what each change sends Origin, and that a row Mantle listed sends nothing, is in
   // grantsComeFromOrigin.test.ts.
-  it('Origin\'s refusal is the caller\'s error, and nothing falls back to Mantle', async () => {
+  it('Origin\'s refusal of the proof is the caller\'s error, and Mantle writes nothing', async () => {
     const sent: Sent[] = []
     vi.stubGlobal('fetch', originFetch(sent, 403))
-    const mantle = vi.spyOn(api, 'post')
-    await expect(createGrant('col-1', { grantee_type: 'user', grantee_id: 'bob',
-                                        can_read: true })).rejects.toThrow()
-    expect(mantle).not.toHaveBeenCalled()
+    // A direct grant, to a person or an artifact, is prepared at Mantle and written there only on
+    // the person's proof (grantsAreMadeAtMantleOnTheProof.test.ts).
+    const mantle = vi.spyOn(api, 'post').mockImplementation(async () => ({
+      data: { grant_id: 'g-prep', entry: { grant_id: 'g-prep' } } }) as never)
+    await expect(createGrant('col-1', { grantee_type: 'artifact', grantee_id: 'a-1',
+                                        can_invoke: true } as never)).rejects.toThrow()
+    expect(mantle.mock.calls.map((c) => c[0])).toEqual(['/grants/prepare'])
   })
 })

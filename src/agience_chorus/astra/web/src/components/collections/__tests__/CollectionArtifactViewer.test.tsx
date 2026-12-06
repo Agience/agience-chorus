@@ -15,7 +15,6 @@ const { listMock, changeMembershipsMock, deleteArtifactMock, confirmMock, patchM
 }));
 
 vi.mock('@/api/collections', () => ({
-  addArtifactToCollection: vi.fn(),
   listCollectionArtifacts: (...args: unknown[]) => listMock(...args),
   changeMemberships: (...args: unknown[]) => changeMembershipsMock(...args),
   subscribeCollectionEvents: () => () => {},
@@ -55,7 +54,7 @@ vi.mock('@/components/common/CardGrid', () => ({
 
 vi.mock('@/components/common/CardList', () => ({ default: () => null }));
 
-const collection = { id: 'col-1', context: '{}', content: '', state: 'live' } as Artifact;
+const collection = { id: 'col-1', context: '{}', content: '', state: 'live', allowed_actions: ['read', 'create'] } as Artifact;
 const member = { id: 'm1', root_id: 'm1', context: '{}', content: '', state: 'live' } as Artifact;
 
 describe('CollectionArtifactViewer remove and delete', () => {
@@ -108,6 +107,12 @@ describe('CollectionArtifactViewer remove and delete', () => {
     render(<CollectionArtifactViewer artifact={workspace} />);
     expect(await screen.findByTestId('grid')).toHaveAttribute('data-noun', 'workspace');
     expect(screen.getByTitle('New artifact in this workspace')).toBeTruthy();
+  });
+
+  it('offers a Viewer no New artifact: Mantle does not allow them to create in it (BUG-120)', async () => {
+    render(<CollectionArtifactViewer artifact={{ ...collection, allowed_actions: ['read'] } as Artifact} />);
+    expect(await screen.findByTestId('grid')).toBeTruthy();
+    expect(screen.queryByTitle(/^New artifact in this/)).toBeNull();
   });
 
   it('tells the grid it can delete', async () => {

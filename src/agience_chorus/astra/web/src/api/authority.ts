@@ -1,16 +1,20 @@
 /**
- * Review 12, John's decision 1: authority changes happen at Origin.
+ * Authority changes are made in the person's own session, never on a token a node holds alone.
  *
- * The token the web app sends Mantle reads and writes content and changes no authority. A grant, an
- * invite, a deny, or a change to one goes from here straight to Origin, in the person's Origin
- * session: `POST {ORIGIN_URI}/auth/me/authority/entries` with `{entry}`, the session cookie
- * (`credentials: 'include'`) and the `X-Origin-Session` header Origin's CSRF check requires. Origin
- * decides it by the ledger's rules as the person's own entry; Mantle applies it from Origin's feed.
+ * A direct grant to a person, an invite, and the revoke of either are made at Mantle on the
+ * person's proof: Mantle prepares the entry without writing it, Origin issues a proof for exactly
+ * that entry in the person's Origin session (`POST {ORIGIN_URI}/auth/me/authority/grant-proof`, good
+ * once for 60 seconds), and Mantle writes the change with the authority's co-signature. Other
+ * changes go to Origin in the person's Origin session, with the session cookie
+ * (`credentials: 'include'`) and the `X-Origin-Session` header Origin's CSRF check requires; Origin
+ * decides each by the ledger's rules and Mantle applies it from Origin's feed.
  *
- * An invite's claim token is made here, in the browser, and Origin sees only its SHA-256 (the
- * invite's grantee) and the digest of its target, as the ledger stores them.
+ * An invite's address never reaches Mantle: Origin gives the digest of its canonical form
+ * (`/invite-target`), Mantle's invite names only that digest, and Origin mails the invite
+ * (`/invites/{id}/mail`).
  */
 import { getRuntimeConfig } from '../config/runtime'
+import { del as mantleDel, patch as mantlePatch, post as mantlePost } from './api'
 import type { GrantResponse } from './types/grant'
 import { recordInvite } from './inviteArtifacts'
 
@@ -226,76 +230,161 @@ function originGrantId(prior: GrantResponse): string {
   return String(p.id)
 }
 
-/** A grant made at Origin, which picks its id; or an invite Origin makes for one address and mails
- *  itself. An invite with no address is not made. */
+/** The actions Mantle's grant routes carry (`CreateGrantRequest`, `ChangeGrantRequest`); a grant
+ *  with any other is made at Origin. */
+const MANTLE_ACTIONS = ['create', 'read', 'update', 'delete', 'evict', 'invoke', 'add', 'share', 'admin']
+
+/** A change Mantle prepared and has not written: its id, and the entry the person proves. */
+interface Prepared { grant_id: string; entry: LedgerGrant }
+
+/** The person's proof for one prepared entry, issued in their Origin session: good once, for 60
+ *  seconds. A grant to a person names the preview the owner confirmed (review 15). */
+async function proofFor(entry: LedgerGrant, preview?: string): Promise<string> {
+  const got = (await session('POST', '/grant-proof',
+                             { entry, ...(preview ? { preview } : {}) })) as { proof: string }
+  return got.proof
+}
+
+/** A direct grant to a person (an allow or a deny) or to an artifact, made at Mantle on the
+ *  person's proof: Mantle prepares the entry, Origin proves it in the person's session, and
+ *  Mantle writes it with the authority's co-signature. The row's id names the ledger's grant, as
+ *  one Origin lists does. */
+async function makeGrantAtMantle(resourceId: string, input: GrantInput, actions: string[])
+  : Promise<GrantResponse> {
+  const body = {
+    resource_id: resourceId, grantee_type: input.grantee_type === 'artifact' ? 'artifact' : 'user',
+    grantee_id: String(input.grantee_id),
+    ...Object.fromEntries(MANTLE_ACTIONS.map((a) => [`can_${a}`, actions.includes(a)])),
+    effect: input.effect ?? 'allow', expires_at: input.expires_at ?? null,
+  }
+  const prepared = await mantlePost<Prepared>('/grants/prepare', body)
+  const proof = await proofFor(prepared.entry, input.preview)
+  const made = await mantlePost<GrantResponse>('/grants',
+                                               { ...body, grant_id: prepared.grant_id, proof })
+  return { ...made, [FROM_ORIGIN]: true } as unknown as GrantResponse
+}
+
+/** An invite for one address, made at Mantle on the person's proof and mailed by Origin. Mantle
+ *  carries only the digest of the address, which Origin gives. A mail that fails revokes the
+ *  invite at Mantle, so no invite stands that its invitee was never sent. */
+async function makeInviteAtMantle(resourceId: string, input: GrantInput, actions: string[],
+                                  email: string): Promise<GrantResponse> {
+  const target = (await session('POST', '/invite-target', { email })) as
+    { kind: string; digest: string; email: string }
+  const body = {
+    resource_id: resourceId, grantee_type: 'invite', target_entity_type: 'email',
+    target_digest: target.digest,
+    ...Object.fromEntries(MANTLE_ACTIONS.map((a) => [`can_${a}`, actions.includes(a)])),
+    max_claims: 1, expires_at: input.expires_at ?? null,
+  }
+  const prepared = await mantlePost<Prepared>('/grants/prepare', body)
+  // An invite that would grant other actions than these (Mantle narrows it to what the person
+  // holds), or names another address, is not proved.
+  const got = [...(prepared.entry.actions || [])].sort()
+  if (got.join() !== [...actions].sort().join()) {
+    throw new AuthorityRefused(403, `the invite would grant ${got.join(', ') || 'nothing'}, not `
+      + `${actions.join(', ')}: you can invite only to what you hold`)
+  }
+  if (prepared.entry.target?.digest !== target.digest) {
+    throw new AuthorityRefused(409, 'Mantle prepared an invite for another address')
+  }
+  const proof = await proofFor(prepared.entry, input.preview)
+  const made = await mantlePost<GrantResponse & { claim_token?: string }>('/grants',
+    { ...body, grant_id: prepared.grant_id, proof })
+  const id = String(made.id || prepared.grant_id)
+  let mailed: { resource_id?: string; resource_name?: string; email?: string }
+  try {
+    mailed = (await session('POST', `/invites/${encodeURIComponent(id)}/mail`, {
+      email: target.email, token: made.claim_token,
+      ...(input.resource_name ? { resource_name: input.resource_name } : {}),
+    })) as typeof mailed
+  } catch (e) {
+    await revokeAtMantle(id).catch((r) => console.warn('unsent invite not revoked', r))
+    throw e
+  }
+  // Origin's echo names the item it mailed the invite to (review 14, M4). One naming another item
+  // is never reported as sent: the owner is told, and revokes it.
+  if (mailed.resource_id !== undefined && mailed.resource_id !== resourceId) {
+    throw new AuthorityRefused(409, `Origin's invite names another item (${mailed.resource_id}), `
+      + `not ${resourceId}: revoke it`)
+  }
+  const g = asGrant({ grant_id: id, grantee_id: '', grantee_type: 'invite', actions,
+                      expires_at: input.expires_at ?? null, target_kind: 'email' }, resourceId)
+  const invite_echo: InviteEcho = { resource_id: mailed.resource_id ?? resourceId,
+                                    resource_name: mailed.resource_name ?? input.resource_name ?? '',
+                                    email: mailed.email ?? target.email }
+  // The invite as an artifact its invitee reads in their Inbox (FR-004). The invite is made and
+  // mailed either way; a record that fails is logged, never shown as a failed share.
+  void recordInvite(id).catch((e) => console.warn('invite record not made', e))
+  return { ...g, target_entity: target.email, max_claims: 1, invite_echo } as GrantResponse
+}
+
+/** A grant revoked at Mantle on the person's proof for exactly this revoke. */
+async function revokeAtMantle(id: string): Promise<void> {
+  const path = `/grants/${encodeURIComponent(id)}`
+  const prepared = await mantlePost<Prepared>(`${path}/prepare-revoke`)
+  const proof = await proofFor(prepared.entry)
+  await mantleDel(path, { headers: { 'X-Grant-Proof': proof } })
+}
+
+/** A direct grant made at Mantle, or an invite for one address made at Mantle and mailed by
+ *  Origin. An invite with no address is not made, and a direct grant to anything but a person or an
+ *  artifact is refused. */
 export async function makeGrant(resourceId: string, input: GrantInput): Promise<GrantResponse> {
   const direct = (input.grantee_type ?? (input.grantee_id ? 'user' : 'invite')) !== 'invite'
     && Boolean(input.grantee_id)
   const actions = input.actions ?? actionsOf(input)
   if (direct) {
-    const made = (await session('POST', '/grants', {
-      resource_id: resourceId, grantee_id: String(input.grantee_id), actions,
-      ...(input.grantee_type === 'artifact' ? { grantee_type: 'artifact' } : {}),
-      effect: input.effect ?? 'allow', expires_at: input.expires_at ?? null,
-      ...(input.preview ? { preview: input.preview } : {}),
-    })) as OriginGrant
-    return asGrant({ ...made, grantee_type: made.grantee_type ?? input.grantee_type ?? 'user',
-                     actions: made.actions ?? actions,
-                     grantee_id: made.grantee_id ?? String(input.grantee_id) }, resourceId)
+    if (!['user', 'artifact'].includes(input.grantee_type ?? 'user')) {
+      throw new AuthorityRefused(400, 'a grant is made to a person or an artifact')
+    }
+    if (!actions.every((a) => MANTLE_ACTIONS.includes(a))) {
+      throw new AuthorityRefused(400, `unknown actions: ${actions.filter((a) => !MANTLE_ACTIONS.includes(a)).join(', ')}`)
+    }
+    return makeGrantAtMantle(resourceId, input, actions)
   }
   const email = (input.target_entity || '').trim()
   if (!email || (input.target_entity_type && input.target_entity_type !== 'email')) {
     throw new AuthorityRefused(400, 'an invite is made for one email address, which Origin mails')
   }
-  const made = (await session('POST', '/invites', {
-    resource_id: resourceId,
-    ...(input.resource_name ? { resource_name: input.resource_name } : {}),
-    actions, email, expires_at: input.expires_at ?? null,
-    ...(input.preview ? { preview: input.preview } : {}),
-  })) as { invite_id: string; actions?: string[]; expires_at?: string | null
-           resource_id?: string; resource_name?: string; email?: string }
-  // Origin's echo names the item it invited to (review 14, M4). One naming another item is never
-  // reported as sent: the owner is told, and revokes it.
-  if (made.resource_id !== undefined && made.resource_id !== resourceId) {
-    throw new AuthorityRefused(409, `Origin's invite names another item (${made.resource_id}), `
-      + `not ${resourceId}: revoke it`)
-  }
-  const g = asGrant({ grant_id: made.invite_id, grantee_id: '', grantee_type: 'invite',
-                      actions: made.actions ?? actions, expires_at: made.expires_at ?? null,
-                      target_kind: 'email' }, resourceId)
-  const invite_echo: InviteEcho = { resource_id: made.resource_id ?? resourceId,
-                                    resource_name: made.resource_name ?? input.resource_name ?? '',
-                                    email: made.email ?? email }
-  // The invite as an artifact its invitee reads in their Inbox (FR-004). The invite is made and
-  // mailed either way; a record that fails is logged, never shown as a failed share.
-  void recordInvite(made.invite_id).catch((e) => console.warn('invite record not made', e))
-  return { ...g, target_entity: email, max_claims: 1, invite_echo } as GrantResponse
+  return makeInviteAtMantle(resourceId, input, actions, email)
 }
 
-/** A grant Origin listed, changed to these actions: Origin builds the entry from its own record,
- *  so Facet states no grantee, resource or prior actions. */
+/** A grant Origin listed, changed at Mantle to these actions and this expiry on the person's proof
+ *  for exactly this change. An invite is not edited: it is revoked and sent again. */
 export async function changeGrant(prior: GrantResponse, updates: GrantInput & { state?: string })
   : Promise<GrantResponse> {
   const id = originGrantId(prior)
   if (updates.state === 'revoked') {
-    await session('POST', `/grants/${encodeURIComponent(id)}/revoke`)
+    await revokeAtMantle(id)
     return { ...prior, state: 'revoked' } as GrantResponse
+  }
+  if (prior.grantee_type === 'invite') {
+    throw new AuthorityRefused(409, 'an invite is not changed: revoke it and send another')
   }
   const merged = { ...(prior as unknown as Record<string, unknown>), ...updates }
   const actions = actionsOf(merged)
-  await session('POST', `/grants/${encodeURIComponent(id)}/change`, {
-    actions, expires_at: (merged.expires_at as string) ?? null,
-  })
+  if (!actions.every((a) => MANTLE_ACTIONS.includes(a))) {
+    throw new AuthorityRefused(400, `unknown actions: ${actions.filter((a) => !MANTLE_ACTIONS.includes(a)).join(', ')}`)
+  }
+  const path = `/grants/${encodeURIComponent(id)}`
+  const expiry = (merged.expires_at as string | null | undefined) ?? null
+  const body: Record<string, unknown> = Object.fromEntries(
+    MANTLE_ACTIONS.map((a) => [`can_${a}`, actions.includes(a)]))
+  if (expiry !== (prior.expires_at ?? null)) body.expires_at = expiry
+  const prepared = await mantlePost<Prepared>(`${path}/prepare-change`, body)
+  const proof = await proofFor(prepared.entry)
+  await mantlePatch(path, body, { headers: { 'X-Grant-Proof': proof } })
   return { ...(merged as object) } as unknown as GrantResponse
 }
 
-/** A grant Origin listed, revoked at Origin. */
+/** A grant Origin listed, revoked at Mantle on the person's proof. */
 export async function revokeGrant(prior: GrantResponse): Promise<void> {
   await changeGrant(prior, { state: 'revoked' })
 }
 
-/** An invite sent again: a new invite for the same address and actions, which Origin mails, and the
- *  old one revoked. */
+/** An invite sent again: a new invite for the same address and actions, made at Mantle and mailed
+ *  by Origin, and the old one revoked. */
 export async function resendInviteAtOrigin(prior: GrantResponse, address?: string,
                                            preview?: string)
   : Promise<GrantResponse> {

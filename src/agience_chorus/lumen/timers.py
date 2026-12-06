@@ -6,7 +6,9 @@ A timer is a `vnd.agience.timer+json` card:
     context.timer = {
       "schedule": {"every_minutes": 15} | {"daily_at": "07:30"} | {"at": "2026-11-01T09:00:00Z"},
       # or, in its place, the changes it fires on:
-      "on":       {"container_id": "<id>", "event_names": ["artifact.created"]},
+      "on":       {"container_id": "<id>", "event_names": ["artifact.created"],
+                   "content_types": ["<type>"],              # optional: only artifacts of these
+                   "where": {"<field>": "<value>" | ["<value>", ...]}},   # optional: field filter
       "target":   {"artifact_id": "<id>", "operation": "invoke", "body": {...}},
       "results_to": "<container id>",         # optional: each run is recorded there as an artifact
       "inbox_to": "<container id>"            # optional: a failed run is raised there as an Inbox item
@@ -29,7 +31,10 @@ on Mantle's event stream on the timer's Lumen delegation, so it hears only what 
 and keeps the stream's cursor, so a restart resumes where it stopped. The run's body gains
 `params.artifact_id` (the artifact that changed) and `params.event` (what happened to it). A change
 to the timer itself, or to what it records into `results_to` or raises into `inbox_to`, never fires
-it.
+it. `content_types` narrows the changes to artifacts of those types (the event names the type).
+`where` narrows them to artifacts whose context holds one of the named values in each field: the
+event carries no fields, so Lumen reads the changed artifact on the timer's delegation, and a
+change it cannot read, or a delete, is passed over.
 
 Times are UTC.
 """
@@ -112,7 +117,24 @@ def check_on(on: Any) -> Dict[str, Any]:
         names = [names]
     if not isinstance(names, list) or any(n not in TRIGGER_EVENTS for n in names):
         raise ScheduleError(f"on.event_names are among {', '.join(TRIGGER_EVENTS)}")
-    return {"container_id": container.strip(), "event_names": list(dict.fromkeys(names))}
+    out: Dict[str, Any] = {"container_id": container.strip(), "event_names": list(dict.fromkeys(names))}
+    types = on.get("content_types")
+    if types not in (None, []):
+        if isinstance(types, str):
+            types = [types]
+        if not isinstance(types, list) or not all(isinstance(t, str) and t.strip() for t in types):
+            raise ScheduleError("on.content_types lists content types")
+        out["content_types"] = [t.strip().lower() for t in types]
+    where = on.get("where")
+    if where not in (None, {}):
+        if not isinstance(where, dict) or not all(isinstance(k, str) and k.strip() for k in where):
+            raise ScheduleError("on.where maps each field to the value, or values, it must hold")
+        out["where"] = {k.strip(): (list(v) if isinstance(v, list) else [v]) for k, v in where.items()}
+        if any(not vals for vals in out["where"].values()):
+            raise ScheduleError("on.where names at least one value for each field")
+        if "artifact.deleted" in out["event_names"]:
+            raise ScheduleError("on.where reads the changed artifact, which a delete leaves nothing of")
+    return out
 
 
 def check_when(spec: Any) -> Tuple[str, Dict[str, Any]]:
@@ -239,6 +261,17 @@ def reach(timer_id: str, spec: Dict[str, Any], workflow: Optional[Dict[str, Any]
 
 
 # ── firing ────────────────────────────────────────────────────────────────────────────────────
+def _said(text: str) -> str:
+    """A failed result's own words: its JSON `error` or `reason`, else the text as it came."""
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return text
+    if isinstance(payload, dict) and (payload.get("error") or payload.get("reason")):
+        return str(payload.get("error") or payload.get("reason"))
+    return text
+
+
 def step_failure(result: Any) -> Optional[str]:
     """Why an operation's result is a failure, or None. A tool result marked `isError`, or whose
     text is a JSON object carrying `error` (how Lumen's transforms and workflows report one), is a
@@ -249,7 +282,7 @@ def step_failure(result: Any) -> Optional[str]:
     blocks = result.get("content") or []
     text = blocks[0].get("text", "") if blocks and isinstance(blocks[0], dict) else ""
     if result.get("isError"):
-        return text[:300] or "the tool reported an error"
+        return _said(text)[:300] or "the tool reported an error"
     if text.lstrip().startswith("{"):
         try:
             payload = json.loads(text)
@@ -442,6 +475,22 @@ def passes_over(event: Dict[str, Any], timer_id: str, spec: Dict[str, Any]) -> O
     home = art.get("collection_id")
     if home and home in (spec.get("results_to"), spec.get("inbox_to")):
         return "its own record"
+    ct = str(art.get("content_type") or "").split(";", 1)[0].strip().lower()
+    if on.get("content_types") and ct not in on["content_types"]:
+        return "not a type it fires on"
+    return None
+
+
+def fields_pass_over(on: Dict[str, Any], doc: Optional[dict]) -> Optional[str]:
+    """Why the changed artifact, as read, does not meet `on.where`, or None when it does."""
+    if not on.get("where"):
+        return None
+    if not isinstance(doc, dict):
+        return "the changed artifact could not be read"
+    ctx = _context(doc)
+    for field, values in on["where"].items():
+        if ctx.get(field, doc.get(field)) not in values:
+            return f"{field} is not {' or '.join(str(v) for v in values)}"
     return None
 
 
@@ -477,11 +526,14 @@ def fire_on_event(store: Store, http: Http, mantle: str, crystal: str, now: date
     if spec.get("enabled") is False:
         store.note(timer_id, **seen, on=on)
         return "paused"
+    art = (event.get("payload") or {}).get("artifact") or {}
+    if not why and on.get("where"):
+        status, changed = http.get(f"{mantle}/artifacts/{art.get('id')}", key)
+        why = fields_pass_over(on, changed if status == 200 else None)
     if why:
         store.note(timer_id, **seen, on=on)
         return f"passed over ({why})"
     body = dict((spec.get("target") or {}).get("body") or {})
-    art = (event.get("payload") or {}).get("artifact") or {}
     body["params"] = {**(body.get("params") or {}), "artifact_id": str(art.get("id") or ""),
                       "event": str(event.get("event") or "")}
     state, what = _fire(http, mantle, crystal, now, timer_id, key, run_key, ctx, body)
