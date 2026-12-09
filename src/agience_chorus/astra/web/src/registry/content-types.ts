@@ -23,6 +23,7 @@ import type { Artifact } from '@/context/workspace/workspace.types';
 import { resolveIcon } from './icon-map';
 import { resolveViewer } from './viewer-map';
 import { deriveTypeLabel } from './type-label';
+import { keyedNotIn, sortedBy } from '@/display-state/lists';
 import { VIEWER_KEY as IMAGE_VIEWER } from '@/content-types/image/_wildcard';
 import { VIEWER_KEY as AUDIO_VIEWER } from '@/content-types/audio/_wildcard';
 import { VIEWER_KEY as VIDEO_VIEWER } from '@/content-types/video/_wildcard';
@@ -139,8 +140,10 @@ export interface ContentTypeDefinition {
   /** Whether this is a container that can show children. */
   isContainer: boolean;
 
-  /** Present when the type takes drops: what its drop zone says. Crystal decides what it keeps. */
-  drop?: { label: string };
+  /** Present when the type takes drops: what its drop zone says. Crystal decides what it keeps.
+   *  `native` is the platform target its drop op dispatches to, when it names one (`members.add`
+   *  for a collection), so the web app can take that path itself in the person's own session. */
+  drop?: { label: string; native?: string };
 
   /**
    * The type's `ui.record` layout of named fields, passed through as served to the view its
@@ -176,8 +179,18 @@ export interface ContentTypeDefinition {
   /** Whether users may create new artifacts of this type. */
   creatable: boolean;
 
+  /** Whether the type is one a person makes most (`ui.everyday`): the create list offers it first. */
+  everyday?: boolean;
+
+  /** Who the type's artifacts are for (`audience`): `platform` when the platform holds them, not a person. */
+  audience?: string;
+
   /** The type's context fields, by key. */
   contextSchema?: Record<string, ContextFieldConfig>;
+
+  /** Per edge, the type of artifact a create of this type needs its collection linked to
+   *  (`ui.setup`, e.g. `{numbered_by: <Number provider>}`): what `createSettingUp` offers to make. */
+  setup?: Record<string, string>;
 
   /** File extensions associated with this type. */
   extensions: string[];
@@ -239,12 +252,15 @@ function hydrateDefinition(raw: ResolvedContentType): ContentTypeDefinition {
     ...(raw.drop ? { drop: raw.drop } : {}),
     ...(raw.record ? { record: raw.record } : {}),
     ...(raw.context_schema ? { contextSchema: raw.context_schema } : {}),
+    ...(raw.setup ? { setup: raw.setup } : {}),
     ...(raw.open_action ? { openAction: raw.open_action } : {}),
     ...(raw.resource_uri ? { resourceUri: raw.resource_uri } : {}),
     ...(raw.resource_server ? { resourceServer: raw.resource_server } : {}),
     viewer: viewerFactory ?? undefined,
     ...(raw.viewer ? { viewerKey: raw.viewer } : {}),
     creatable: raw.creatable,
+    ...(raw.everyday ? { everyday: true } : {}),
+    ...(raw.audience ? { audience: raw.audience } : {}),
     extensions: raw.extensions,
     notFor: raw.not_for ?? [],
     implementations: raw.implementations.map(hydrateImplementation),
@@ -272,6 +288,16 @@ const FALLBACK_TYPE: ContentTypeDefinition = hydrateDefinition(CONTENT_TYPE_FALL
 // Runtime hydration (platform GET /types/all → registry)
 // ──────────────────────────────────────────────────────────────────────────────
 
+/** A type's `ui.setup`, `{edge: content type}`, keeping only string entries; null when none. */
+function setupOf(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out: Record<string, string> = {};
+  for (const [edge, ct] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof ct === 'string' && ct) out[edge] = ct;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** Derive a stable id from a MIME — must match the build plugin's contentTypeToId. */
 function deriveTypeId(mime: string): string {
   if (mime === '*/*') return 'artifact';
@@ -287,6 +313,18 @@ function deriveTypeId(mime: string): string {
  * pointer (`ui.resource_uri`/`ui.resource_server`) is read verbatim — declared by
  * the owning server, never inferred here.
  */
+
+/** A type's drop: its label, and the native target its op dispatches to, if any. */
+function dropOf(def: Record<string, unknown>): { label: string; native?: string } {
+  const drop = def.drop as Record<string, unknown>;
+  const label = typeof drop.label === 'string' ? drop.label : '';
+  const op = typeof drop.op === 'string' ? drop.op : '';
+  const ops = (def.operations ?? {}) as Record<string, { dispatch?: { kind?: unknown; target?: unknown } }>;
+  const dispatch = op ? ops[op]?.dispatch : undefined;
+  const native = dispatch?.kind === 'native' && typeof dispatch.target === 'string' ? dispatch.target : undefined;
+  return native ? { label, native } : { label };
+}
+
 function serverEntryToResolved(entry: {
   content_type: string;
   definition: Record<string, unknown>;
@@ -317,17 +355,18 @@ function serverEntryToResolved(entry: {
     default_state: str(ui.default_state) ?? 'view',
     is_container: Boolean(ui.is_container),
     creatable: Boolean(ui.creatable),
+    everyday: Boolean(ui.everyday),
+    ...(str(def.audience) ? { audience: str(def.audience) } : {}),
     open_action: str(ui.open_action) ?? null,
     resource_uri: str(ui.resource_uri) ?? null,
     resource_server: str(ui.resource_server) ?? null,
     container_variant: str(ui.container_variant) ?? null,
-    drop: def.drop && typeof def.drop === 'object'
-      ? { label: str((def.drop as Record<string, unknown>).label) ?? '' }
-      : null,
+    drop: def.drop && typeof def.drop === 'object' ? dropOf(def) : null,
     record: (ui.record as RecordConfig | null | undefined) ?? null,
     context_schema: (def.context_schema as Record<string, ContextFieldConfig> | undefined) ?? {},
     viewer: str(ui.viewer) ?? null,
     provider: str(ui.provider) ?? null,
+    setup: setupOf(ui.setup),
     default_depth: typeof ui.default_depth === 'number' ? (ui.default_depth as number) : null,
     max_depth: typeof ui.max_depth === 'number' ? (ui.max_depth as number) : null,
     frontend_version: null,
@@ -428,6 +467,13 @@ export function mediaKindOf(contentType: string | undefined): MediaKind | undefi
   if (!contentType) return undefined;
   const key = findForContentType(contentType).viewerKey;
   return key ? MEDIA_VIEWERS[key] : undefined;
+}
+
+/** The types a person can search for, by name: every named type but the any-type wildcard and
+ *  those the platform holds rather than a person (`audience: platform`). */
+export function getSearchableTypes(): ContentTypeDefinition[] {
+  const named = keyedNotIn(CONTENT_TYPES, (t) => t.content_type, ['*/*']);
+  return sortedBy(keyedNotIn(named, (t) => t.audience ?? '', ['platform']), (t) => t.label);
 }
 
 /** All types that users can create (creatable === true). */

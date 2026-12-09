@@ -67,17 +67,22 @@ declare module 'virtual:content-types' {
     default_state: string;
     is_container: boolean;
     creatable: boolean;
+    everyday?: boolean;
+    /** Who the type's artifacts are for: `platform` when the platform holds them, not a person. */
+    audience?: string;
     open_action: string | null;
     resource_uri: string | null;
     resource_server: string | null;
     container_variant: string | null;
     /** Present when the type takes drops: what its drop zone says. */
-    drop?: { label: string } | null;
+    drop?: { label: string; native?: string } | null;
     record: RecordConfig | null;
     /** The type's context fields, by key. */
     context_schema?: Record<string, ContextFieldConfig>;
     viewer: string | null;
     provider: string | null;
+    /** Per edge, the type of artifact a create of this type needs its collection linked to. */
+    setup?: Record<string, string> | null;
     default_depth: number | null;
     max_depth: number | null;
     frontend_version: number | null;

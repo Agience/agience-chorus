@@ -22,7 +22,6 @@ Tools
 -----
   complete_authorizer_bearer — Store a bearer credential against an authorizer
   resolve_llm_credentials   — Raises: no-models rule
-  audit_access              — Query the access audit log
   check_permissions         — Check access grants
   grant_access              — Grant collection access
   revoke_access             — Revoke access
@@ -762,38 +761,6 @@ async def resolve_llm_credentials(
 # Security & governance tool stubs
 # ---------------------------------------------------------------------------
 
-@mcp.tool(description="Query the access audit log for a resource")
-async def audit_access(
-    resource_id: str,
-    limit: int = 50,
-    result: Optional[str] = None,
-) -> str:
-    """An artifact's own access history — who touched it, when, allowed or denied.
-
-    Wired to mantle's `GET /artifacts/{id}/access-log`, which requires `admin` on the artifact and is
-    itself witnessed through the same `check_access` gate — so reading the audit is audited.
-
-    There is no `user_id` filter. "Show me everything this person touched" is a cross-resource
-    surveillance query, and mantle's audit is scoped per-artifact behind an admin check for that
-    reason; a person-scoped audit needs its own server-side design and its own authorization, not a
-    client-side fan-out from a persona.
-
-    `result` filters to `allowed` or `denied` (server-side).
-    """
-    headers = _require_user_headers()
-    params: dict = {"limit": max(1, min(int(limit), 1000))}
-    if result in ("allowed", "denied"):
-        params["result"] = result
-    async with httpx.AsyncClient(timeout=10) as client:
-        resp = await client.get(artifact_url(MANTLE_URI, resource_id, "access-log"),
-                                params=params, headers=headers)
-    if resp.status_code != 200:
-        log.error("audit_access refused: %s %s", resp.status_code, resp.text[:200])
-        return _json.dumps({"error": "access log unavailable (admin on the artifact required)",
-                            "status": resp.status_code, "resource_id": resource_id})
-    return _json.dumps(resp.json())
-
-
 @mcp.tool(description="Check what a person or API key can access")
 async def check_permissions(
     resource_id: str,
@@ -803,8 +770,8 @@ async def check_permissions(
 
     Asks, never derives. Mantle's `/grants/my-access` is explicit that effective access is a
     light-cone computation that "must never be re-derived client-side" — it delegates to the same
-    audited `check_access` chokepoint every enforcing route uses, so this verdict cannot drift from
-    the verdict at the data path, and each probe is witnessed in the access audit.
+    `check_access` chokepoint every enforcing route uses, so this verdict cannot drift from the
+    verdict at the data path.
 
     There is no `subject` parameter: a persona cannot ask "what can *that* person do" — that would be
     an enumeration oracle over someone else's access. The server answers only for the authenticated

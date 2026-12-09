@@ -16,7 +16,6 @@ describe('dates', () => {
 
   it('shows times on a 24-hour clock', () => {
     expect(formatClock(when)).toBe('14:05');
-    expect(formatClock(when, true)).toBe('14:05:09');
     expect(formatDayTime(when)).toBe('15 Nov 2026, 14:05');
   });
 

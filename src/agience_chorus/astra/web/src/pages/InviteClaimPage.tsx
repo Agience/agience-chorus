@@ -45,7 +45,7 @@ async function waitForAccess(resourceId: string, stopped: () => boolean): Promis
   for (;;) {
     if (stopped()) return 'stopped';
     try {
-      await get(`/artifacts/${encodeURIComponent(resourceId)}`);
+      await get(`/core/nodes/${encodeURIComponent(resourceId)}`);
       return 'open';
     } catch (err) {
       if (err instanceof SessionTokenRefused) return 'no_session';

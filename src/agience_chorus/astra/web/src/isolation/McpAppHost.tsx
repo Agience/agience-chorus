@@ -458,12 +458,9 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
             sendError(req.id, -32000, 'create_api_key needs expires_at: a time in the future');
             return;
           }
-          // The titles the view shows its collections by, as the view names them.
-          const titles = toolArgs.collection_titles && typeof toolArgs.collection_titles === 'object'
-            ? toolArgs.collection_titles as Record<string, unknown> : {};
+          // The Key holds its collections by id; its view reads their titles on each open.
           const fields: Record<string, unknown> = {
             collections,
-            collection_titles: titles,
             actions,
             expires_at: expiresAt,
             ...(agent ? { agent } : {}),

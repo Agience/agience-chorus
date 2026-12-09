@@ -1,12 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const getAccessLogMock = vi.fn();
 const listVersionsMock = vi.fn();
 const getVersionMock = vi.fn();
 const restoreVersionMock = vi.fn();
 vi.mock('@/api/history', () => ({
-  getAccessLog: (...args: unknown[]) => getAccessLogMock(...args),
   listVersions: (...args: unknown[]) => listVersionsMock(...args),
   getVersion: (...args: unknown[]) => getVersionMock(...args),
   restoreVersion: (...args: unknown[]) => restoreVersionMock(...args),
@@ -29,81 +27,6 @@ import { HistoryPanel } from '../HistoryPanel';
 
 const CARD = { id: 'card-1', context: '{}', content: '' } as never;
 
-function renderAccess(artifact: never) {
-  render(<HistoryPanel artifact={artifact} />);
-  fireEvent.click(screen.getByRole('tab', { name: 'Access' }));
-}
-
-describe('HistoryPanel — who reached a card, and how', () => {
-  // A braced body: a hook that RETURNS a function has it run as teardown, and `mockReset` returns
-  // the mock — which then called the rejecting fetch after the test and failed it.
-  beforeEach(() => {
-    getAccessLogMock.mockReset();
-    listGrantsMock.mockReset();
-    listGrantsMock.mockResolvedValue([]);
-    listVersionsMock.mockReset();
-    listVersionsMock.mockResolvedValue({ artifact_id: 'card-1', items: [], total: 0, has_more: false });
-  });
-
-  it('names a reader by the name the owner gave the grant that reaches them, on the card or its record', async () => {
-    getAccessLogMock.mockResolvedValue({
-      artifact_id: 'card-1', total: null, has_more: false,
-      items: [
-        { principal_id: 'nurse-123456', action: 'read', result: 'denied', ts: '2026-10-22T09:00:00+00:00', ctx: { via: 'user' } },
-        { principal_id: 'doc-7654321', action: 'read', result: 'allowed', ts: '2026-10-22T09:01:00+00:00', ctx: { via: 'user' } },
-        { principal_id: 'gone-0000000', action: 'read', result: 'allowed', ts: '2026-10-22T09:02:00+00:00', ctx: { via: 'user' } },
-      ],
-    });
-    listGrantsMock.mockImplementation(async (id: string) => (id === 'record-1'
-      ? [{ grantee_id: 'doc-7654321', name: 'Dr. Patel', state: 'active' },
-         { grantee_id: 'gone-0000000', name: 'Locum, ended', state: 'revoked' }]
-      : [{ grantee_id: 'nurse-123456', name: 'Nurse: care plan', state: 'active' }]));
-    renderAccess({ ...(CARD as object), container_ids: ['record-1'] } as never);
-    await waitFor(() => expect(screen.getByText('Dr. Patel (doc-7654)')).toBeTruthy());
-    expect(screen.getByText('Nurse: care plan (nurse-12)')).toBeTruthy();
-    expect(screen.getByText('Someone else (gone-000)')).toBeTruthy();
-    expect(listGrantsMock).toHaveBeenCalledWith('card-1');
-    expect(listGrantsMock).toHaveBeenCalledWith('record-1');
-  });
-
-  it("names the owner, a key and an acting persona, and marks a denial", async () => {
-    getAccessLogMock.mockResolvedValue({
-      artifact_id: 'card-1', total: null, has_more: false,
-      items: [
-        { principal_id: 'me-1', action: 'read', result: 'allowed', ts: '2026-10-19T09:00:00+00:00',
-          ctx: { via: 'user' } },
-        { principal_id: 'key-abcdef123', action: 'create', result: 'allowed', ts: '2026-10-19T09:01:00+00:00',
-          ctx: { via: 'grant_key', grant_key_id: 'key-abcdef123' } },
-        { principal_id: 'me-1', action: 'invoke', result: 'allowed', ts: '2026-10-19T09:02:00+00:00',
-          ctx: { via: 'delegation', actor: 'agience-server-lumen' } },
-        { principal_id: 'other-99999', action: 'update', result: 'denied', ts: '2026-10-19T09:03:00+00:00',
-          ctx: { via: 'user' } },
-      ],
-    });
-    renderAccess(CARD);
-    await waitFor(() => expect(screen.getByTestId('history-panel')).toBeTruthy());
-    expect(getAccessLogMock).toHaveBeenCalledWith('card-1');
-    expect(screen.getAllByText('You').length).toBe(1);
-    expect(screen.getByText('Key key-abcd')).toBeTruthy();
-    expect(screen.getByText('You, through agience-server-lumen')).toBeTruthy();
-    expect(screen.getByText('Someone else (other-99)')).toBeTruthy();
-    expect(screen.getByText('denied').className).toContain('text-red-600');
-  });
-
-  it('tells someone who does not administer the card that only its administrators see this', async () => {
-    getAccessLogMock.mockRejectedValue({ response: { status: 404 } });
-    renderAccess(CARD);
-    await waitFor(() => expect(screen.getByTestId('history-forbidden')).toBeTruthy());
-  });
-
-  it('says when the history could not be loaded', async () => {
-    getAccessLogMock.mockRejectedValue({ response: { status: 500 } });
-    renderAccess(CARD);
-    await waitFor(() => expect(screen.getByText('The history could not be loaded.')).toBeTruthy());
-  });
-});
-
-// 2026-10-23, a tester: History showed who reached a card, and no way to an earlier version.
 describe('HistoryPanel — earlier versions', () => {
   const versions = [
     { id: 'card-1', parent_id: 'card-1@b', current: true, title: 'Three', modified_time: '2026-10-27T10:02:00Z', modified_by: 'me-1' },
@@ -114,7 +37,6 @@ describe('HistoryPanel — earlier versions', () => {
   beforeEach(() => {
     editable = true;
     listGrantsMock.mockResolvedValue([]);
-    getAccessLogMock.mockResolvedValue({ artifact_id: 'card-1', items: [], total: null, has_more: false });
     listVersionsMock.mockReset();
     listVersionsMock.mockResolvedValue({ artifact_id: 'card-1', items: versions, total: 3, has_more: false });
     getVersionMock.mockReset();
@@ -124,7 +46,25 @@ describe('HistoryPanel — earlier versions', () => {
     patchArtifactLocallyMock.mockReset();
   });
 
-  it('opens on Versions, shows an earlier one and restores it', async () => {
+  it('names who made each version by the name the owner gave their grant, on the card or its record', async () => {
+    listVersionsMock.mockResolvedValue({ artifact_id: 'card-1', total: 3, has_more: false, items: [
+      { ...versions[0], modified_by: 'me-1' },
+      { ...versions[1], modified_by: 'doc-7654321' },
+      { ...versions[2], modified_by: 'gone-0000000' },
+    ] });
+    listGrantsMock.mockImplementation(async (id: string) => (id === 'record-1'
+      ? [{ grantee_id: 'doc-7654321', name: 'Dr. Patel', state: 'active' },
+         { grantee_id: 'gone-0000000', name: 'Locum, ended', state: 'revoked' }]
+      : []));
+    render(<HistoryPanel artifact={{ ...(CARD as object), container_ids: ['record-1'] } as never} />);
+    await waitFor(() => expect(screen.getByText(/Dr\. Patel \(doc-7654\)/)).toBeTruthy());
+    expect(screen.getByText(/Someone else \(gone-000\)/)).toBeTruthy();
+    expect(screen.getByText(/· You$/)).toBeTruthy();
+    expect(listGrantsMock).toHaveBeenCalledWith('card-1');
+    expect(listGrantsMock).toHaveBeenCalledWith('record-1');
+  });
+
+  it('shows an earlier version and restores it', async () => {
     render(<HistoryPanel artifact={CARD} />);
     await waitFor(() => expect(screen.getByTestId('versions-panel')).toBeTruthy());
     expect(screen.getByText('Current')).toBeTruthy();
@@ -144,6 +84,36 @@ describe('HistoryPanel — earlier versions', () => {
     fireEvent.click(screen.getByText('One'));
     await waitFor(() => expect(screen.getByText('first body')).toBeTruthy());
     expect(screen.queryByText('Restore this version')).toBeNull();
+  });
+
+  it('says which version is chosen, and which is current, to a screen reader', async () => {
+    render(<HistoryPanel artifact={CARD} />);
+    await waitFor(() => expect(screen.getByTestId('versions-panel')).toBeTruthy());
+    const row = (title: string) => screen.getByText(title).closest('button') as HTMLButtonElement;
+    expect(row('One').getAttribute('aria-pressed')).toBe('false');
+    expect(row('Three').getAttribute('aria-current')).toBe('true');
+    fireEvent.click(row('One'));
+    expect(row('One').getAttribute('aria-pressed')).toBe('true');
+    expect(row('Two').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('offers Try again when the versions could not be loaded, and lists them on a second read', async () => {
+    listVersionsMock.mockRejectedValueOnce({ response: { status: 500 } });
+    render(<HistoryPanel artifact={CARD} />);
+    await waitFor(() => expect(screen.getByText('The versions could not be loaded.')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByTestId('versions-panel')).toBeTruthy());
+    expect(listVersionsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers Try again when one version could not be loaded', async () => {
+    getVersionMock.mockRejectedValueOnce(new Error('500'));
+    render(<HistoryPanel artifact={CARD} />);
+    await waitFor(() => expect(screen.getByTestId('versions-panel')).toBeTruthy());
+    fireEvent.click(screen.getByText('One'));
+    await waitFor(() => expect(screen.getByText('This version could not be loaded.')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByText('first body')).toBeTruthy());
   });
 
   it('says there are no earlier versions yet', async () => {

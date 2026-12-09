@@ -20,10 +20,6 @@
       "status": "not_implemented"
     },
     {
-      "name": "audit_access",
-      "description": "Query the access audit log for a resource"
-    },
-    {
       "name": "check_permissions",
       "description": "Check what a person or API key can access"
     },

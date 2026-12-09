@@ -5,6 +5,8 @@ import { userEvent } from '@testing-library/user-event';
 import { CardGridItem } from '../CardGridItem';
 import { mockArtifact } from '../../../../tests/utils/helpers';
 import { dropOn } from '@/api/drops';
+import { changeMemberships } from '@/api/collections';
+import { addArtifactsToCollection } from '@/utils/addToCollection';
 import { CONTENT_TYPES, setRuntimeContentTypes } from '@/registry/content-types';
 import { LockedActionsContext } from '@/context/view/useLockedActions';
 import { toast } from 'sonner';
@@ -15,6 +17,11 @@ vi.mock('@/api/drops', () => ({
   dropOn: vi.fn(() => Promise.resolve({ accepted: [], refused: [] })),
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+// The one membership call every add makes, spied so a card drop and a view drop can be compared.
+vi.mock('@/api/collections', async (importOriginal) => ({
+  ...(await importOriginal()),
+  changeMemberships: vi.fn(() => Promise.resolve({ all: [], some: [], archived: [], failed: [] })),
+}));
 
 // Mock artifact-identifiers utility (getStableArtifactId moved here from dnd/agienceDrag)
 vi.mock('../../../utils/artifact-identifiers', () => ({
@@ -526,6 +533,13 @@ describe('CardGridItem', () => {
           content_type: 'application/vnd.agience.plain-container+json',
           definition: { ui: { label: 'Plain', is_container: true } },
         },
+        {
+          // A drop whose op dispatches to the platform's own add.
+          content_type: 'application/vnd.agience.adds+json',
+          definition: { ui: { label: 'Adds', is_container: true },
+                        operations: { add: { dispatch: { kind: 'native', target: 'members.add' } } },
+                        drop: { accepts: ['*/*'], op: 'add', label: 'Drop to add' } },
+        },
       ]);
     });
     function dropOnto(testId, dataTransfer) {
@@ -573,6 +587,19 @@ describe('CardGridItem', () => {
         dropEffect: '',
       });
       expect(dropOn).toHaveBeenCalledWith('coll-2', ['ver-9'], undefined);
+    });
+
+    it('a drop whose op is the platform add makes the same membership call as a drop on the open view (B-6208)', async () => {
+      changeMemberships.mockClear();
+      render(<CardGridItem artifact={make('coll-6', 'application/vnd.agience.adds+json')} />);
+      dropOnto('artifact-coll-6', shared(['json-1']));
+      await waitFor(() => expect(changeMemberships).toHaveBeenCalledTimes(1));
+      expect(dropOn).not.toHaveBeenCalled();
+      const fromCard = changeMemberships.mock.calls[0];
+      // What a drop on the open collection's view sends.
+      await addArtifactsToCollection('coll-6', ['json-1']);
+      expect(changeMemberships.mock.calls[1]).toEqual(fromCard);
+      expect(fromCard).toEqual([['json-1'], { add: ['coll-6'] }]);
     });
 
     it('a type without a drop declaration has no drop zone', () => {

@@ -7,6 +7,7 @@ import CardList from '@/components/common/CardList';
 import { changeMemberships, type MembershipItem } from '@/api/collections';
 import { addToContainer } from '@/api/artifacts';
 import { CollectionPicker } from '@/components/modals/CollectionPicker';
+import { assignPicker } from '@/components/common/assignToCollections';
 import { ErrorState } from '@/components/common/states';
 import { AGIENCE_DRAG_CONTENT_TYPE, getDroppedArtifactIds } from '@/dnd/agienceDrag';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -15,7 +16,7 @@ import type { Artifact } from '@/context/workspace/workspace.types';
 import { allows, type CardRemoveMode } from '@/utils/artifact-permissions';
 import { useConfirm } from '@/context/dialog/useConfirm';
 import { BUTTON_LABELS, CARD_CONFIRM } from '@/constants/strings';
-import { addArtifactToWorkspace } from '@/api/workspaces';
+import { createSettingUp } from '@/utils/createSettingUp';
 import CardTypePickerDialog from '@/components/browser/CardTypePickerDialog';
 import { getContentTypeById } from '@/registry/content-types';
 import { artifactTitle, safeParseArtifactContext } from '@/utils/artifactContext';
@@ -186,19 +187,20 @@ export default function CollectionArtifactViewer({
     if (!collectionId) return;
     const type = getContentTypeById(contentType);
     try {
-      const created = await addArtifactToWorkspace(collectionId, {
+      const created = await createSettingUp(collectionId, {
         content: '',
         content_type: contentType,
         beside: memberItemsRef.current.map((m) => artifactTitle(m)),
-      }) as Artifact;
+      }, dangerConfirm, removeTarget) as Artifact | null;
       await reloadArtifacts();
+      if (!created) return;
       onOpenArtifact?.(created, type?.states.includes('edit') ? { startInEditMode: true } : undefined);
     } catch (err) {
       toast.error('Could not create the artifact', {
         description: errorDetail(err, err instanceof Error ? err.message : 'Unknown error'),
       });
     }
-  }, [collectionId, onOpenArtifact, reloadArtifacts]);
+  }, [collectionId, dangerConfirm, onOpenArtifact, reloadArtifacts, removeTarget]);
 
   const applyDroppedArtifacts = useCallback(async (
     ids: string[],
@@ -376,7 +378,7 @@ export default function CollectionArtifactViewer({
         onSelect={(ids) => { void assignCollections(ids); }}
         selectedCollectionIds={assignHeld}
         multiple={true}
-        title="Assign to Collections"
+        {...assignPicker(1)}
       />
       )}
     </div>

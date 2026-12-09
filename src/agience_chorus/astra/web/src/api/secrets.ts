@@ -1,5 +1,6 @@
 // api/secrets.ts
-import api, { getList } from './api';
+import { listVisibleOfTypes } from './collections';
+import { deleteArtifact, keyedCreate } from './artifacts';
 
 /**
  * Secrets API — artifact-backed (BYOK).
@@ -97,12 +98,8 @@ export async function listSecrets(
   type?: string,
   provider?: string
 ): Promise<SecretResponse[]> {
-  // ⚠ Narrowed HERE, not by Mantle. `/artifacts/visible` filters only on `content_type`, and
-  // `/artifacts/recall` refuses a query made of nothing but filters by design. The set is one
-  // user's credentials, so it is small.
-  const rows = await getList<CredentialArtifact>('/artifacts/visible', {
-    params: { content_type: CREDENTIAL_CONTENT_TYPE, limit: 1000 },
-  });
+  // Narrowed here: the set is one person's credentials, so it is small.
+  const rows = await listVisibleOfTypes([CREDENTIAL_CONTENT_TYPE]) as unknown as CredentialArtifact[];
   return rows
     .map((doc) => ({ doc, ctx: credentialContext(doc) }))
     .filter(({ ctx }) => (!type || ctx.kind === type) && (!provider || ctx.provider === provider))
@@ -123,7 +120,8 @@ export async function addSecret(
   request: SecretCreateRequest
 ): Promise<SecretResponse[]> {
   const endpoints = checkedEndpoints(request.allowed_endpoints);
-  await api.post('/artifacts', {
+  // keyedCreate, not namedCreate: the naming call would send the value to Crystal.
+  await keyedCreate({
     content_type: CREDENTIAL_CONTENT_TYPE,
     // The value is the artifact's content and nothing else holds it — that is what puts it under
     // the envelope. `context` is plaintext, so it carries only the non-secret metadata.
@@ -150,7 +148,7 @@ export async function rewriteSecret(
   request: SecretCreateRequest
 ): Promise<SecretResponse[]> {
   await addSecret(request);
-  await api.delete(`/artifacts/${oldSecretId}`);
+  await deleteArtifact(oldSecretId);
   return listSecrets(request.type);
 }
 
@@ -158,7 +156,7 @@ export async function rewriteSecret(
  * Delete a secret artifact (removes the artifact; material is orphaned in the vault). Returns the list.
  */
 export async function deleteSecret(secretId: string): Promise<SecretResponse[]> {
-  await api.delete(`/artifacts/${secretId}`);
+  await deleteArtifact(secretId);
   return listSecrets();
 }
 

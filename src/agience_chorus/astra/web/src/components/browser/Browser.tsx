@@ -14,6 +14,7 @@ import EmptyState from "./EmptyState";
 import { ErrorState, LoadingState } from "../common/states";
 import MultiCardToolbar from "./MultiCardToolbar";
 import { CollectionPicker } from '../modals/CollectionPicker';
+import { assignPicker } from '../common/assignToCollections';
 import { BulkTagDialog, type BulkTagApplyRequest } from '../modals/BulkTagDialog';
 import WorkspaceDetailModal from '../modals/WorkspaceDetailModal';
 import { useAddToWorkspace } from '@/hooks/useAddToWorkspace';
@@ -34,6 +35,7 @@ import { allows, type CardRemoveMode } from "@/utils/artifact-permissions";
 import { useShortcuts } from "@/context/shortcuts/useShortcuts";
 import BrowserHeader from "./BrowserHeader";
 import { safeParseArtifactContext, stringifyArtifactContext } from '@/utils/artifactContext';
+import { workspaceNameFromDropped } from '@/utils/workspaceNameFromDropped';
 import { getContentTypeById } from '@/registry/content-types';
 import CardTypePickerDialog from './CardTypePickerDialog';
 import { WORKSPACE_CONTENT_TYPE } from '@/utils/content-type';
@@ -48,8 +50,10 @@ import { removeWorkspaceArtifact } from '@/api/workspaces';
 import { addToContainer, getArtifact } from '@/api/artifacts';
 import { changeMemberships, removeArtifactFromCollection } from '@/api/collections';
 import { useWindowInUse } from '@/hooks/useWindowInUse';
+import { useCreateRequests } from '@/hooks/useCreateRequests';
 import { LockedActionsContext } from '@/context/view/useLockedActions';
 import { keyList, keySet, keyedIn, notIn, present, removeFromSet, splitList, toggleInSet, unique, without, withoutKey } from '@/display-state/lists';
+import { countOf } from '@/utils/countOf';
 
 const INLINE_BYTES_MAX = 128 * 1024; // 128 KiB (~32K tokens, good chunk size for LLM processing)
 const HIDDEN_CONTENT_TYPE_FILTERS_STORAGE_KEY = 'agience.browser.hiddenMimeCategories';
@@ -301,10 +305,9 @@ export default function Browser({
     }
     return byKey;
   }, [view, sourceArtifacts]);
-  const filteredArtifacts = useMemo(() => {
-    if (!viewContainerId) return sourceArtifacts;
-    return [...viewed.values()];
-  }, [viewContainerId, viewed, sourceArtifacts]);
+  // Crystal's view reads members from /artifacts, which the core does not write: the grid shows
+  // the members as read from /core.
+  const filteredArtifacts = sourceArtifacts;
 
   // The main list and the sections of produced members, as the view gathers them.
   const stackedArtifacts = useMemo(() => {
@@ -452,14 +455,28 @@ export default function Browser({
   }, []);
 
   const handleBulkApplyTags = useCallback(async ({ tags, replaceExisting }: BulkTagApplyRequest) => {
+    // Replace with nothing queued clears every tag, so it is asked first; backing out keeps the dialog.
+    if (replaceExisting && tags.length === 0) {
+      const count = bulkSelectedArtifacts.length;
+      const confirmed = await dangerConfirm.confirm({
+        title: BULK_CONFIRM.CLEAR_TAGS_TITLE(count),
+        description: BULK_CONFIRM.CLEAR_TAGS_DESCRIPTION,
+        confirmLabel: BULK_CONFIRM.CLEAR_TAGS_CONFIRM,
+        cancelLabel: BUTTON_LABELS.CANCEL,
+      });
+      if (!confirmed) return false;
+    }
     // Each artifact is read as stored, its tags merged and the whole list written; a refusal is
     // counted, and the count said once.
     const { written, refused } = await tagAll(bulkSelectedArtifacts, getArtifact, updateArtifact, tags, replaceExisting);
     if (refused) {
       toast.error(written ? `The tags were saved on ${written} of ${written + refused}` : 'Could not add the tags',
         { description: `${refused} ${noun(refused).toLowerCase()} refused the change.` });
+    } else if (written) {
+      toast.success(`Tags saved on ${written} ${noun(written).toLowerCase()}`);
     }
-  }, [bulkSelectedArtifacts, updateArtifact]);
+    return true;
+  }, [bulkSelectedArtifacts, updateArtifact, dangerConfirm]);
 
   const browserPrefs = useMemo(
     () => ((preferences.browser as Record<string, unknown> | undefined) ?? {}),
@@ -647,9 +664,8 @@ export default function Browser({
     if (creatingWorkspace.current) return;
     creatingWorkspace.current = true;
     try {
-      const ws = await createWorkspace(name.trim(), description.trim(),
-        { activate: false }).catch(() => null);
-      if (!ws) return;
+      // A refusal is thrown on to the dialog, which says why and stays open.
+      const ws = await createWorkspace(name.trim(), description.trim(), { activate: false });
       setOfferedWorkspaceName(null);
       setActiveWorkspaceId(ws.id);
     } finally {
@@ -820,8 +836,13 @@ export default function Browser({
     const importIds = [...collectionImports, ...unresolved];
     if (importIds.length === 0 && workspaceCopies.length === 0) return false;
 
-    // A failed create is already toasted by WorkspacesProvider.createWorkspace.
-    const ws = await createWorkspace('', '', { activate: false }).catch(() => null);
+    // Named from what was dropped, so no workspace is made unnamed. A failed create is already
+    // toasted by WorkspacesProvider.createWorkspace.
+    const known = [...searchResultArtifacts, ...artifacts, ...displayedArtifacts, ...sourceArtifacts];
+    const dropped = present(filteredDraggedIds
+      .map(id => known.find(a => String(a.id ?? '') === id || String(a.root_id ?? '') === id)));
+    const name = workspaceNameFromDropped(dropped, filteredDraggedIds.length);
+    const ws = await createWorkspace(name, '', { activate: false }).catch(() => null);
     if (!ws) return false;
 
     // A failed link or copy does not block the rest; the count of those not added is toasted.
@@ -841,7 +862,7 @@ export default function Browser({
     if (notAdded) toast.error(notAddedMessage(notAdded, importIds.length + workspaceCopies.length));
     setActiveWorkspaceId(ws.id);
     return true;
-  }, [activeWorkspace, createWorkspace, resolveDroppedIds, setActiveWorkspaceId]);
+  }, [activeWorkspace, artifacts, createWorkspace, displayedArtifacts, resolveDroppedIds, searchResultArtifacts, setActiveWorkspaceId, sourceArtifacts]);
 
   // Drop a workspace card on the header: check workspace_id from context or use the
   // artifact's root_id directly. If no matching workspace, create one on the fly.
@@ -895,8 +916,8 @@ export default function Browser({
         return;
       }
 
-      const title = typeof ctx.title === 'string' ? ctx.title.trim() : '';
-      const ws = await createWorkspace(title, '').catch(() => null);
+      // The card's own name, else one derived from it, so no workspace is made unnamed.
+      const ws = await createWorkspace(workspaceNameFromDropped([artifact]), '').catch(() => null);
       if (!ws) return;
       if (artifact.id) {
         void updateArtifact({
@@ -993,6 +1014,13 @@ export default function Browser({
     const startInEditMode = Boolean(type?.states.includes('edit'));
     onOpenArtifact?.(created, startInEditMode ? { startInEditMode: true } : undefined);
   }, [createArtifact, onOpenArtifact]);
+
+  // A create asked for elsewhere (the command palette) takes the same path as this browser's own
+  // New buttons: a workspace is named first, any other type is made in the open workspace.
+  useCreateRequests(useCallback((contentType: string) => {
+    if (contentType === WORKSPACE_CONTENT_TYPE) handleCreateWorkspace();
+    else void handleSelectArtifactType(contentType);
+  }, [handleCreateWorkspace, handleSelectArtifactType]));
 
   // Upload files: inline text stored directly, binary files uploaded to S3
   const uploadFilesAt = useCallback(async (files: File[], insertIndex: number) => {
@@ -1549,8 +1577,9 @@ export default function Browser({
           <EmptyState
             type="no-artifacts"
             isInbox={activeSource?.type === 'workspace' && Boolean(inboxWorkspaceId) && workspaceId === inboxWorkspaceId}
-            onCreateWorkspace={handleCreateWorkspace}
             onCreateCard={activeSource?.type === 'workspace' && allows(activeWorkspace, 'create') ? handleOpenTypePicker : undefined}
+            onUploadFiles={activeSource?.type === 'workspace' && workspaceId && allows(activeWorkspace, 'create')
+              ? ((files) => uploadFilesAt(files, latestArtifactsRef.current.length)) : undefined}
           />
         ) : (
           shouldUseArtifactStacks ? (
@@ -1568,7 +1597,7 @@ export default function Browser({
                       >
                         <div>
                           <div className="text-sm font-semibold text-slate-900">{section.title}</div>
-                          <div className="text-xs text-slate-500">{section.artifacts.length} artifacts</div>
+                          <div className="text-xs text-slate-500">{countOf(section.artifacts.length, 'artifact')}</div>
                         </div>
                         <div className="text-xs font-medium text-slate-600">{collapsed ? 'Expand' : 'Collapse'}</div>
                       </button>
@@ -1617,10 +1646,7 @@ export default function Browser({
         selectedCollectionIds={assignHeld?.all ?? []}
         partialCollectionIds={assignHeld?.some ?? []}
         multiple={true}
-        title={(() => {
-          const n = (assignIds ?? selectedArtifactIds).length;
-          return `Assign ${n} Artifact${n === 1 ? '' : 's'} to Collections`;
-        })()}
+        {...assignPicker((assignIds ?? selectedArtifactIds).length)}
       />
 
       <BulkTagDialog

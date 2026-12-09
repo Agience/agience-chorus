@@ -31,7 +31,7 @@ export function trackEdit(ranges: Range[], prev: string, next: string, pasted: b
   return out;
 }
 
-/** The ranges as the `pastes` argument of write_document. */
+/** The ranges as the `pastes` argument of Astra's record_write. */
 export function pastesArg(ranges: Range[]): string {
   return JSON.stringify(ranges.map(([s, e]) => [s, e, { app: 'clipboard' }]));
 }

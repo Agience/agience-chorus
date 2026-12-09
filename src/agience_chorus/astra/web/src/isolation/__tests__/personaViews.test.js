@@ -180,12 +180,9 @@ describe('persona view templates', () => {
         editMode: { handlers: [], images: 0, scripts: 0, pwned: false },
       });
     });
-  });
 
-  it('every view that renders artifact fields rendered the payload as text', async () => {
-    // A view that threw before rendering would pass the check above without having been tested.
-    const silent = [];
-    for (const path of views) {
+    it('renders the payload as text', async () => {
+      // A view that threw before rendering would pass the checks above without having been tested.
       const window = loadView(path);
       sendArtifact(window, PAYLOADS['element content']);
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -193,18 +190,15 @@ describe('persona view templates', () => {
         try {
           window.toggleEdit();
         } catch {
-          // see above
+          // A view whose edit mode cannot open with this artifact has nothing more to render.
         }
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       const doc = window.document;
       const asText = doc.body.textContent.includes(MARK) ||
         Array.from(doc.querySelectorAll('input, textarea')).some((el) => el.value.includes(MARK));
-      if (!asText) silent.push(relative(VIEWS_ROOT, path));
       window.close();
-    }
-    // Views that show no artifact field this payload reaches. Kept explicit so a view that stops
-    // rendering is noticed.
-    expect(silent).toEqual([]);
+      expect(asText).toBe(true);
+    });
   });
 });

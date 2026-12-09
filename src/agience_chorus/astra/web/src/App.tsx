@@ -2,6 +2,7 @@ import './App.css';
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Toaster } from './components/ui/sonner';
+import SessionEndNote from './auth/SessionEndNote';
 
 import { AuthProvider } from './context/auth/AuthProvider';
 import { PreferencesProvider } from './context/preferences/PreferencesProvider';
@@ -16,6 +17,8 @@ import Login from './pages/Login';
 import Privacy from './pages/Privacy';
 import WorkspacePage from './pages/WorkspacePage';
 import Terms from './pages/Terms';
+import NotFound from './pages/NotFound';
+import ArtifactPath from './routes/ArtifactPath';
 import { WorkspaceProvider } from './context/workspace/WorkspaceProvider';
 import { CollectionsProvider } from './context/collections/CollectionsProvider';
 import { ShortcutsProvider } from './context/shortcuts/ShortcutsProvider';
@@ -172,6 +175,7 @@ function AppRoutes() {
         {/* One route for `/` and `/:artifactId`, so opening a workspace (which puts its id in
             the route) keeps the workspace tree mounted. */}
         <Route path="/:artifactId?" element={
+          <ArtifactPath>
           <LoginProtected>
             <ContentTypesProvider>
               <CollectionsProvider>
@@ -189,6 +193,7 @@ function AppRoutes() {
               </CollectionsProvider>
             </ContentTypesProvider>
           </LoginProtected>
+          </ArtifactPath>
         } />
         {/* crystal.workbench — converse (lumen tekton) + the activated crystal panel.
             Static segment, so it ranks above the /:artifactId dynamic route. */}
@@ -206,8 +211,8 @@ function AppRoutes() {
             </Suspense>
           </LoginProtected>
         } />
-        {/* Fallback */}
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {/* Any other path: no page here, with a link home. */}
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </SetupGate>
   );
@@ -243,6 +248,7 @@ export default function App() {
             <BrowserRouter>
               <GrantKeyCapture />
               <Toaster />
+              <SessionEndNote />
               <OriginSessionNotice />
               <KeyboardShortcutsDialog />
               <Suspense fallback={<Spinner />}>

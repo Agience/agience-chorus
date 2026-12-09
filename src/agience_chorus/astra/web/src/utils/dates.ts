@@ -24,11 +24,11 @@ export function formatDay(when: When, now?: Date): string {
   return now && now.getFullYear() === d.getFullYear() ? dayMonth : `${dayMonth} ${d.getFullYear()}`;
 }
 
-/** "14:05", or "14:05:09" with seconds; '' for no date. */
-export function formatClock(when: When, seconds = false): string {
+/** "14:05"; '' for no date. */
+export function formatClock(when: When): string {
   const d = toDate(when);
   if (!d) return '';
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ''}`;
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 /** "15 Nov 2026, 14:05"; '' for no date. */

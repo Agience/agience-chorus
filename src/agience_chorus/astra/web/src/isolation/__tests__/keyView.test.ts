@@ -46,8 +46,9 @@ describe('the Key view', () => {
     void (dom.window as unknown as { handleGenerate: () => Promise<void> }).handleGenerate();
     await new Promise((r) => setTimeout(r, 0));
     const create = sent.find((m) => m.method === 'tools/call' && m.params?.name === 'create_api_key');
-    expect(create?.params?.arguments).toMatchObject({ collections: ['col-1'], actions: ['read'],
-                                                      collection_titles: { 'col-1': 'Pilot notes' } });
+    expect(create?.params?.arguments).toMatchObject({ collections: ['col-1'], actions: ['read'] });
+    // The Key keeps no copy of a collection's title: its view reads the title on each open.
+    expect(create?.params?.arguments).not.toHaveProperty('collection_titles');
     expect(create?.params?.arguments).not.toHaveProperty('agent');
   });
 
@@ -65,13 +66,20 @@ describe('the Key view', () => {
     expect(doc.querySelector('label[for="inputDays"]')?.textContent).toContain(`1 to ${days.max}`);
     expect(doc.getElementById('inputCollections')).toBeNull();
   });
-  it('shows an issued Key from its own fields, with its hint and never a token', () => {
-    const { deliver, doc } = openView();
+  it('shows an issued Key from its own fields, with its hint and never a token', async () => {
+    const { deliver, doc, sent } = openView();
     deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { content: [{ type: 'text',
-      text: JSON.stringify({ artifact_id: 'k1', state: 'live', context: { title: 'CI', collections: ['c-1'],
-        collection_titles: { 'c-1': 'Notes' }, actions: ['read'], agent: 'agent-1',
+      text: JSON.stringify({ artifact_id: 'k1', state: 'live', context: { title: 'CI', collections: ['c-1', 'c-2'],
+        collection_titles: { 'c-1': 'Old name' }, actions: ['read'], agent: 'agent-1',
         expires_at: '2026-12-01T00:00:00Z', token_hash: 'h', hint: 'wxyz' } }) }] } });
-    expect(doc.getElementById('keyScope')?.textContent).toBe('Notes');
+    // Each collection is named as the person sees it now, read in their session; a stored title
+    // is never shown, and one they cannot read stays as its id.
+    const ask = sent.find((m) => m.method === 'tools/call' && m.params?.name === 'describe_items');
+    expect(ask?.params?.arguments).toEqual({ ids: ['c-1', 'c-2'] });
+    deliver({ jsonrpc: '2.0', id: ask!.id, result: { content: [{ type: 'text',
+      text: JSON.stringify({ items: { 'c-1': { title: 'Notes' } } }) }] } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(doc.getElementById('keyScope')?.textContent).toBe('Notes\nc-2');
     expect(doc.getElementById('keyAgent')?.textContent).toBe('agent-1');
     expect(doc.getElementById('keyHint')?.textContent).toBe('…wxyz');
     expect(doc.getElementById('createSection')?.classList.contains('hidden')).toBe(true);

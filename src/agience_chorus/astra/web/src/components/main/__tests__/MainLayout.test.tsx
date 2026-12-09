@@ -284,6 +284,23 @@ describe('MainLayout', () => {
     await waitFor(() => expect(screen.queryByTestId('floating-window-existing-artifact-1')).toBeNull());
   });
 
+  it('keeps at most two windows open: a third open closes the oldest, so cards stay uncovered', async () => {
+    render(<ShortcutsProvider><MainLayout /></ShortcutsProvider>);
+    await screen.findByTestId('header');
+    fireEvent.click(screen.getByTestId('open-artifact'));
+    fireEvent.click(screen.getByTestId('open-collection-card'));
+    await screen.findByTestId('floating-window-collection-1');
+    fireEvent.click(screen.getByTestId('create-artifact'));
+    await screen.findByTestId('floating-window-new-artifact-1');
+    expect(screen.queryByTestId('floating-window-existing-artifact-1')).toBeNull();
+    expect(screen.getByTestId('floating-window-collection-1')).toBeTruthy();
+    expect(screen.getByTestId('artifact-window-layer').children.length).toBe(2);
+    // Escape still closes the top one.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('floating-window-new-artifact-1')).toBeNull());
+    expect(screen.getByTestId('floating-window-collection-1')).toBeTruthy();
+  });
+
   it('opens newly created artifacts in edit mode in the floating viewer', async () => {
     render(<ShortcutsProvider><MainLayout /></ShortcutsProvider>);
     await screen.findByTestId('header');

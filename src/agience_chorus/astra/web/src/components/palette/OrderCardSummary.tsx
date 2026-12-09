@@ -1,6 +1,7 @@
 import type { Artifact } from '../../context/workspace/workspace.types';
 import { getTransformFromArtifact } from '../../context/palette/orderSpec';
 import { present } from '@/display-state/lists';
+import { countOf } from '../../utils/countOf';
 
 function labelForRunType(runType?: string): string {
   switch (runType) {
@@ -52,11 +53,11 @@ export default function TransformCardSummary({
   ]);
 
   const stats = [
-    { label: 'Input', value: `${panelData.input.artifacts.length} artifacts` },
+    { label: 'Input', value: countOf(panelData.input.artifacts.length, 'artifact') },
     { label: 'Resources', value: `${panelData.resources.resources.length} refs` },
     { label: 'Tools', value: `${panelData.tools.tools.length}` },
-    { label: 'Knowledge', value: `${panelData.knowledge.artifacts.length} artifacts` },
-    { label: 'Targets', value: `${panelData.targets.collections.length} collections` },
+    { label: 'Knowledge', value: countOf(panelData.knowledge.artifacts.length, 'artifact') },
+    { label: 'Targets', value: countOf(panelData.targets.collections.length, 'collection') },
   ];
 
   return (

@@ -15,7 +15,12 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   variant?: 'filled' | 'ghost';
   /** Icon element (should be a Lucide or react-icons icon component) */
   children: ReactNode;
-  /** Whether the button is active/selected */
+  /** The button's accessible name, rendered as aria-label. An explicit aria-label wins. */
+  label: string;
+  /**
+   * Whether a toggle button is on. Pass it only for toggles: when given, the button
+   * announces its state with aria-pressed; when left out, it is a plain button.
+   */
   active?: boolean;
 }
 
@@ -39,7 +44,8 @@ const sizeClasses = {
 };
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
-  ({ size = 'md', variant = 'ghost', active = false, className, children, disabled, ...props }, ref) => {
+  ({ size = 'md', variant = 'ghost', label, active, className, children, disabled,
+     'aria-label': ariaLabel, ...props }, ref) => {
     const sizeConfig = sizeClasses[size];
 
     return (
@@ -70,6 +76,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
           className
         )}
         disabled={disabled}
+        aria-label={ariaLabel ?? label}
+        aria-pressed={active === undefined ? undefined : active}
         {...props}
       >
         <span className={clsx('inline-flex items-center justify-center', sizeConfig.icon)}>

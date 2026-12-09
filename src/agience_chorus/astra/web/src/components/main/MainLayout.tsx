@@ -19,7 +19,10 @@ import { getContentType } from "@/registry/content-types";
 import { onLinkedArtifact } from "../../utils/linkedArtifact";
 import { useNarrowViewport } from "@/hooks/useNarrowViewport";
 import { useShortcuts } from "@/context/shortcuts/useShortcuts";
-import { present, toEnd, without } from '@/display-state/lists';
+import { onlyIn, present, toEnd, without } from '@/display-state/lists';
+
+// At most this many artifact windows are open at once: two side by side still leave cards to click.
+const MAX_OPEN_WINDOWS = 2;
 
 function MainLayout() {
   const [activeSource, setActiveSource] = useState<ActiveSource>(null);
@@ -102,7 +105,8 @@ function MainLayout() {
         return toEnd(prev, id);
       }
       if (from) setArtifactWindowOpeners((openers) => ({ ...openers, [id]: from }));
-      return [...prev, id];
+      // A new open closes the oldest window past the cap, so open windows never pile over the cards.
+      return [...prev, id].slice(-MAX_OPEN_WINDOWS);
     });
     if (options?.startInEditMode) {
       setArtifactWindowEditIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -128,6 +132,21 @@ function MainLayout() {
       return toEnd(prev, windowId);
     });
   }, []);
+
+  // A window closed to make room for a newer one keeps no edit mode or opener for its next open.
+  useEffect(() => {
+    setArtifactWindowEditIds((prev) => {
+      const kept = onlyIn(prev, openArtifactWindowIds);
+      return kept.length === prev.length ? prev : kept;
+    });
+    setArtifactWindowOpeners((prev) => {
+      const ids = onlyIn(Object.keys(prev), openArtifactWindowIds);
+      if (ids.length === Object.keys(prev).length) return prev;
+      const kept: typeof prev = {};
+      for (const id of ids) kept[id] = prev[id];
+      return kept;
+    });
+  }, [openArtifactWindowIds]);
 
   // Escape closes the window on top. An open menu or dialog takes Escape first (it marks the key
   // handled), and a field being typed in keeps it.
@@ -291,6 +310,7 @@ function MainLayout() {
               onCollectionSelect={handleOpenCollectionFromContainer}
               sortMode={searchSortMode}
               onSortChange={setSearchSortMode}
+              onShow={narrow ? () => setPhonePanel('left') : undefined}
             />
           }
           rightPanel={

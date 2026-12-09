@@ -21,11 +21,23 @@ describe('SearchPanel empty state', () => {
     expect(screen.getByText('Nothing here yet')).toBeTruthy();
 
     fireEvent.click(screen.getByText('search'));
-    expect(screen.getByText('No matches')).toBeTruthy();
+    expect(screen.getByText('No results for "pilot plan"')).toBeTruthy();
     expect(screen.getByText('Nothing in your workspaces and collections matches "pilot plan".')).toBeTruthy();
+    expect(screen.getByTestId('search-no-results-hint').textContent)
+      .toBe('Search reaches only what you can open. Try other words, or fewer.');
 
     fireEvent.click(screen.getByText('clear'));
-    expect(screen.queryByText('No matches')).toBeNull();
+    expect(screen.queryByText('No results for "pilot plan"')).toBeNull();
     expect(screen.getByText('Nothing here yet')).toBeTruthy();
+  });
+
+  it('points a search narrowed to collections at All', () => {
+    render(<SearchPanel artifacts={[]} />);
+    fireEvent.change(screen.getByLabelText('Search source scope'), { target: { value: 'collections' } });
+    fireEvent.click(screen.getByText('search'));
+    expect(screen.getByText('No results for "pilot plan"')).toBeTruthy();
+    expect(screen.getByText('Nothing in your collections matches "pilot plan".')).toBeTruthy();
+    expect(screen.getByTestId('search-no-results-hint').textContent)
+      .toBe('Set Search in to All to look in your workspaces and collections both.');
   });
 });

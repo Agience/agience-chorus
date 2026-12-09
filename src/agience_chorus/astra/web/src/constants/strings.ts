@@ -11,6 +11,20 @@ export const TRASH_RETENTION_DAYS = 30;
 /** The window event that opens Trash from anywhere in the app. */
 export const OPEN_TRASH_EVENT = 'agience:open-trash';
 
+/** The window event that asks for a new artifact of a type from anywhere in the app, `detail: {
+ * content_type }`. The open workspace's browser makes it by the path its own New buttons take. */
+export const CREATE_ARTIFACT_EVENT = 'agience:create-artifact';
+
+export function requestCreate(contentType: string): void {
+  window.dispatchEvent(new CustomEvent(CREATE_ARTIFACT_EVENT, { detail: { content_type: contentType } }));
+}
+
+/** The content type a create request names, or null. */
+export function createRequestOf(e: Event): string | null {
+  const t = (e as CustomEvent<{ content_type?: unknown }>).detail?.content_type;
+  return typeof t === 'string' && t ? t : null;
+}
+
 /** The window event a saved change sends, `detail: { artifact }` (at least its `id`; an archive or
  * restore names its `state`), so every view on screen shows it: a container's window, search
  * results, an artifact opened again. */
@@ -61,6 +75,9 @@ export const BULK_CONFIRM = {
   DELETE_TITLE: (count: number) => `Move ${count} ${noun(count).toLowerCase()} to Trash?`,
   DELETE_DESCRIPTION: (count: number) => `You can restore ${count === 1 ? 'it' : 'them'} from Trash for ${TRASH_RETENTION_DAYS} days. After that ${count === 1 ? 'it is' : 'they are'} deleted for good.`,
   DELETE_CONFIRM: 'Move to Trash',
+  CLEAR_TAGS_TITLE: (count: number) => `Remove every tag from ${count} ${noun(count).toLowerCase()}?`,
+  CLEAR_TAGS_DESCRIPTION: 'Replace with no tags queued leaves each selected artifact with no tags.',
+  CLEAR_TAGS_CONFIRM: 'Remove all tags',
   ARCHIVE_TITLE: (count: number) => `Archive ${count} ${noun(count).toLowerCase()}?`,
   ARCHIVE_DESCRIPTION: (count: number) => `${count === 1 ? `This ${PRODUCT_NOUN.singular.toLowerCase()}` : `These ${PRODUCT_NOUN.plural.toLowerCase()}`} ${count === 1 ? 'will' : 'will'} be moved to archived state and can be restored later.`,
 } as const;
@@ -136,12 +153,20 @@ export const BUTTON_LABELS = {
 export const EMPTY_STATE = {
   CREATE_WORKSPACE: 'Create a workspace',
   NEW_CARD: 'New artifact',
+  UPLOAD: 'Upload',
   NO_SOURCE_TITLE: 'No workspace open',
   NO_SOURCE_BODY: 'Create one, or find one and open it.',
   NO_ARTIFACTS_TITLE: 'Nothing here yet',
   NO_ARTIFACTS_INBOX_BODY: 'Create an artifact right here, drop a file, or double-click an empty space.',
   NO_ARTIFACTS_BODY: 'Create an artifact, drop a file, or double-click an empty space.',
   NO_SEARCH_RESULTS_TITLE: 'No matches',
+  NO_SEARCH_RESULTS_FOR: (query: string) => `No results for "${query}"`,
+  // Where else to look: the whole of what the person can open when the search was narrowed, else
+  // what a search reaches at all.
+  NO_SEARCH_RESULTS_HINT: (narrowed: boolean) => (narrowed
+    ? 'Set Search in to All to look in your workspaces and collections both.'
+    : 'Search reaches only what you can open. Try other words, or fewer.'),
+  SEARCHING_FOR: (query: string) => (query ? `Searching for "${query}"…` : 'Searching…'),
   NO_SEARCH_RESULTS_BODY: (query: string) => `Nothing here matches "${query}".`,
   NO_SEARCH_RESULTS_IN: (query: string, place: string) => `Nothing in ${place} matches "${query}".`,
   NO_FILTER_RESULTS_BODY: 'The active filters hide every artifact here.',

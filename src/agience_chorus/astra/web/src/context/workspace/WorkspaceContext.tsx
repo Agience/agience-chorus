@@ -39,7 +39,7 @@ export interface WorkspaceContextType {
    * `announce: false` skips an archive's Undo toast (a bulk caller announces once). */
   updateArtifact: (artifact: Partial<Artifact>, version?: ArtifactVersion,
     options?: { announce?: boolean }) => Promise<boolean>;
-  /** Save a document's text through Astra, which keeps its authorship record; `pastes` is the JSON list of
+  /** Save a document's text with the authorship record Astra works out for it, in one write; `pastes` is the JSON list of
    * pasted ranges. Resolves to the stored context, or null when the save was refused, after a toast says why.
    * With `version`, the save is made only from that version; refused, the newer artifact is shown. */
   writeDocument: (id: string, content: string, pastes: string, version?: ArtifactVersion) => Promise<string | null>;

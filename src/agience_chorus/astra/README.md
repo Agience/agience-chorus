@@ -17,7 +17,7 @@ Implemented (live):
 | `document_text_extract` | Extract text from a PDF artifact and create a derived text artifact |
 | `process_uploaded_content` | Process uploaded text content � extract text and create derived artifacts for search and agent use |
 | `apply_metadata` | Merge caller-supplied metadata into an artifact's context.metadata field, then re-index so the fields become searchable |
-| `write_document` | Write a document's text and keep its authorship record: each span keeps whether it was typed, pasted (and from where) or written by an operator |
+| `record_write` | Work out a document's authorship record for a write: each span keeps whether it was typed, pasted (and from where) or written by an operator |
 | `check_authorship_claim` | Check the claim 'original human content, no AI' against a document's authorship record, bound to the text by its hash |
 | `export_document` | Export a document's text with its authorship summary and claim check, so the claim travels with the text |
 | `ingest_pipeline` | Run the document ingestion pipeline on a PDF artifact: deduplication check → text extraction |

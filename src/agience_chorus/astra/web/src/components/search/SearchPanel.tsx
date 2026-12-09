@@ -52,6 +52,8 @@ export interface SearchPanelProps {
   /** Sort/precision controls (forwarded from MainLayout). */
   sortMode?: 'relevance' | 'recency';
   onSortChange?: (mode: 'relevance' | 'recency') => void;
+  /** Shows this panel when the layout hides it, so / can focus its search box. */
+  onShow?: () => void;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -67,6 +69,7 @@ export function SearchPanel({
   onOpenArtifact,
   onCollectionSelect,
   sortMode,
+  onShow,
   // onSortChange is part of the props contract but not read by this component.
 }: SearchPanelProps) {
   void onCollectionSelect;
@@ -78,6 +81,8 @@ export function SearchPanel({
   // What the last search sent, so an empty result says what found nothing. Empty when no search ran.
   const [searchedFor, setSearchedFor] = useState('');
   const [searchedIn, setSearchedIn] = useState<GlobalSearchSourceScope>('all');
+  // What the search in flight asks for; null when none is.
+  const [searchingFor, setSearchingFor] = useState<string | null>(null);
 
   const handleResults = (results: SearchResponse) => {
     setSearchedFor((results.query_text ?? '').trim());
@@ -188,11 +193,12 @@ export function SearchPanel({
           placeholder="Find something..."
           onResults={handleResults}
           onClear={handleClear}
+          onSearching={setSearchingFor}
           clearTrigger={clearTrigger}
           refreshTrigger={refreshTrigger}
           sortMode={sortMode}
+          onShow={onShow}
           compact
-          enableSuggestions
         />
       </div>
 
@@ -239,9 +245,10 @@ export function SearchPanel({
 
       {/* Results / empty state */}
       <div className={`flex-1 overflow-y-auto ${resultsBgClass}`}>
-        {isLoading ? (
-          <div className="flex items-center justify-center h-full text-sm text-gray-400">
-            Searching…
+        {isLoading || searchingFor !== null ? (
+          <div role="status" className="flex items-center justify-center h-full px-4 text-center text-sm text-gray-500 break-words"
+               data-testid="search-searching">
+            {EMPTY_STATE.SEARCHING_FOR(searchingFor ?? '')}
           </div>
         ) : hasResults ? (
           viewMode === 'grid' ? (
@@ -276,9 +283,12 @@ export function SearchPanel({
           )
         ) : searchedFor ? (
           <div role="status" className="flex flex-col items-center justify-center h-full px-4 text-center text-sm text-gray-500 gap-2">
-            <p className="font-medium">{EMPTY_STATE.NO_SEARCH_RESULTS_TITLE}</p>
+            <p className="font-medium break-words max-w-full">{EMPTY_STATE.NO_SEARCH_RESULTS_FOR(searchedFor)}</p>
             <p className="text-xs break-words max-w-full">
               {EMPTY_STATE.NO_SEARCH_RESULTS_IN(searchedFor, SCOPE_PLACE[searchedIn])}
+            </p>
+            <p className="text-xs text-gray-400" data-testid="search-no-results-hint">
+              {EMPTY_STATE.NO_SEARCH_RESULTS_HINT(searchedIn !== 'all')}
             </p>
           </div>
         ) : (

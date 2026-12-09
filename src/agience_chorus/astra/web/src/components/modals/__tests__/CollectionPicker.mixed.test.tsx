@@ -1,6 +1,6 @@
 // 2026-10-31, a tester: with mixed memberships the bulk picker showed every box unchecked, so a
 // collection some of the selection belongs to looked the same as one none of it does.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -17,6 +17,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../../../context/auth/AuthContext', async () => { const { createContext } = await import('react'); return { AuthContext: createContext({ user: { id: 'me' } }) }; });
 
 import { CollectionPicker } from '../CollectionPicker';
+import { forgetKeptPlaces } from '../keptPlaces';
 
 function row(name: string) {
   return screen.getByText(name).closest('button') as HTMLButtonElement;
@@ -31,6 +32,7 @@ function open(onSelect = vi.fn()) {
 }
 
 describe('The bulk collection picker', () => {
+  beforeEach(() => { forgetKeptPlaces(); });
   it('shows all, some and none as three states', async () => {
     open();
     await waitFor(() => expect(screen.getByText('Some of them')).toBeTruthy());

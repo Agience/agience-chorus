@@ -1,6 +1,7 @@
 // components/browser/FilterChips.tsx
 import { EyeOff, File, FileCode, FileText, Grid3X3, Image, List, Video } from 'lucide-react';
 import type { ViewChip, ViewCount } from '../../api/collections';
+import { countOf } from '../../utils/countOf';
 
 type ViewOption = 'grid' | 'list';
 
@@ -92,21 +93,28 @@ export default function FilterChips({
         {/* State Filters */}
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-medium text-gray-600 mr-1">Show:</span>
-          {states.map(state => (
+          {states.map(state => {
+            const on = activeStates.has(state.key);
+            // A chip with nothing to show cannot be turned on; one that is on can always be turned
+            // off, even once its count drops to 0 (a restore empties Archived while it is shown).
+            const unavailable = state.count === 0 && !on;
+            return (
             <button
               key={state.key}
               onClick={() => onStateToggle(state.key)}
-              disabled={state.count === 0}
+              disabled={unavailable}
+              aria-pressed={on}
               className={`
                 px-2 py-1 text-xs font-medium rounded-full transition-all
-                ${state.count === 0 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}
-                ${getStateColor(state.key, activeStates.has(state.key))}
+                ${unavailable ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}
+                ${getStateColor(state.key, on)}
               `}
-              title={`${state.label}: ${state.count} artifacts`}
+              title={`${state.label}: ${countOf(state.count, 'artifact')}`}
             >
               {state.label} <span className="opacity-70">({state.count})</span>
             </button>
-          ))}
+            );
+          })}
         </div>
         
         {/* Divider */}
@@ -129,7 +137,7 @@ export default function FilterChips({
                     : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }
                 `}
-                title={`${type.label}: ${type.count} artifacts`}
+                title={`${type.label}: ${countOf(type.count, 'artifact')}`}
               >
                 {getContentTypeIcon(type.key)}
                 <span>{type.label}</span>

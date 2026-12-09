@@ -719,7 +719,7 @@ async def apply_metadata(
 
 
 # ---------------------------------------------------------------------------
-# Tools: write_document, check_authorship_claim (FR-044)
+# Tools: record_write, check_authorship_claim, export_document (FR-044)
 # ---------------------------------------------------------------------------
 
 from agience_chorus.astra import authorship as _authorship
@@ -763,72 +763,45 @@ def _stored_record(context: dict, text: str) -> dict | None:
     return None
 
 
-def _response_detail(resp: httpx.Response) -> str:
-    """What a refused response says about why: its `detail`, else the start of its body."""
-    try:
-        body = resp.json()
-    except ValueError:
-        return resp.text[:300]
-    return str(body.get("detail", body))[:300] if isinstance(body, dict) else str(body)[:300]
-
-
-@mcp.tool(description="Write a document's text and keep its authorship record: each span of the text keeps "
+@mcp.tool(description="Work out a document's authorship record for a write: each span of the new text keeps "
                       "whether it was typed, pasted (and from where) or written by an operator. The origin is "
-                      "taken from the credential that makes the write. Fails on a stale If-Match.")
-async def write_document(
-    artifact_id: str,
-    content: str,
+                      "taken from the credential that asks. Reads and writes nothing; the caller stores the record "
+                      "with the text in one write.")
+async def record_write(
+    before: str,
+    after: str,
+    authorship: str = "",
     pastes: str = "[]",
-    if_match: str = "",
     operator: str = "",
     model: str = "",
     prompt: str = "",
 ) -> str:
     """
     Args:
-        artifact_id: The document to write.
-        content: Its full new text.
-        pastes: JSON list of [start, end, source] ranges in `content` the editor saw pasted, where source is
+        before: The document's text as stored.
+        after: Its full new text.
+        authorship: JSON of the record stored with `before` ({"record", "text_hash"}), or empty. A record whose
+            hash does not match `before` is stale, and its text counts as unrecorded.
+        pastes: JSON list of [start, end, source] ranges in `after` the editor saw pasted, where source is
             {"artifact": id}, {"url": u} or {"app": name}.
-        if_match: The ETag the caller's copy was read at; empty takes the current one.
         operator, model, prompt: Set by an operator writing the text; a caller can only declare a write as an
             operator's, never as typed.
 
-    Returns JSON: {"status": "ok", "etag": str, "authorship": {...}, "summary": {...}}, where authorship is the
-    new record for the caller to keep in the artifact's context, or {"status": "conflict", "etag": current}.
-
-    The write carries the content alone. Astra reads as a narrowed delegation, which is not shown the
-    person's sealed context keys (the title among them), so a context rebuilt from its read would erase
-    them; the person's own copy holds the whole context, and the editor stores the record with it.
+    Returns JSON: {"status": "ok", "authorship": {"record", "text_hash"}, "summary": {...}}, where authorship is
+    the record for the caller to keep in the document's context with `after`.
     """
     try:
         ranges = [(int(a), int(b), dict(src)) for a, b, src in json.loads(pastes or "[]")]
+        kept = json.loads(authorship) if authorship else {}
     except (ValueError, TypeError) as exc:
-        return json.dumps({"status": "error", "reason": f"invalid pastes: {exc}"})
+        return json.dumps({"status": "error", "reason": f"invalid input: {exc}"})
     try:
-        artifact, old, etag = await _read_document(artifact_id)
-    except httpx.HTTPError as exc:
-        return json.dumps({"status": "error", "reason": f"failed to read the document: {exc}"})
-    if if_match and etag and if_match != etag:
-        return json.dumps({"status": "conflict", "etag": etag})
-    context = _parse_artifact_context(artifact)
-    try:
-        record = _authorship.apply_write(_stored_record(context, old), old, content,
+        record = _authorship.apply_write(_stored_record({"authorship": kept}, before), before, after,
                                          _write_origin(operator, model, prompt), ranges)
     except ValueError as exc:
         return json.dumps({"status": "error", "reason": str(exc)})
-    authorship = {"record": record, "text_hash": _authorship.version_hash(content)}
-    headers = {**_require_user_headers(), **({"If-Match": etag} if etag else {})}
-    async with httpx.AsyncClient() as client:
-        resp = await client.patch(artifact_url(MANTLE_URI, artifact_id), headers=headers,
-                                  json={"content": content}, timeout=30)
-    if resp.status_code == 412:
-        return json.dumps({"status": "conflict", "etag": resp.headers.get("ETag")})
-    if resp.status_code >= 400:
-        return json.dumps({"status": "error", "reason": f"failed to write the document: {resp.status_code}",
-                           "detail": _response_detail(resp)})
-    return json.dumps({"status": "ok", "artifact_id": artifact_id, "etag": resp.headers.get("ETag"),
-                       "authorship": authorship, "summary": _authorship.summary(record, content)})
+    return json.dumps({"status": "ok", "authorship": {"record": record, "text_hash": _authorship.version_hash(after)},
+                       "summary": _authorship.summary(record, after)})
 
 
 @mcp.tool(description="Check the claim 'original human content, no AI' against a document's authorship record. "
@@ -855,17 +828,28 @@ async def check_authorship_claim(artifact_id: str, workspace_id: str = "") -> st
 
 
 @mcp.tool(description="Export a document's text with its authorship summary and claim check, so the claim "
-                      "travels with the text. The check is bound to the exported text by its hash.")
-async def export_document(artifact_id: str) -> str:
+                      "travels with the text. The check is bound to the exported text by its hash. Reads nothing: "
+                      "the caller gives the document as it holds it.")
+async def export_document(artifact_id: str, text: str, authorship: str = "", title: str = "",
+                          content_type: str = "text/markdown", author_made: str = "[]") -> str:
+    """
+    Args:
+        artifact_id: The document exported; it names the file.
+        text: Its text.
+        authorship: JSON of the record stored with it ({"record", "text_hash"}), or empty.
+        title, content_type: As the document carries them.
+        author_made: JSON list of the artifacts its text was pasted from that the document's author made.
+    """
     try:
-        artifact, text, result = await _claim_result(artifact_id)
-    except httpx.HTTPError as exc:
-        return json.dumps({"status": "error", "reason": f"failed to read the document: {exc}"})
-    context = _parse_artifact_context(artifact)
+        kept = json.loads(authorship) if authorship else {}
+        mine = {str(a) for a in json.loads(author_made or "[]")}
+    except (ValueError, TypeError) as exc:
+        return json.dumps({"status": "error", "reason": f"invalid input: {exc}"})
+    record = _stored_record({"authorship": kept}, text)
+    result = _authorship.claim_check(record, text, owned=lambda art: art in mine)
     return json.dumps({"status": "ok", "filename": f"{artifact_id}.authorship.json", "export": {
-        "format": AUTHORSHIP_EXPORT_FORMAT, "artifact_id": artifact_id, "title": context.get("title") or "",
-        "content_type": artifact.get("content_type") or context.get("content_type") or "text/markdown",
-        "text": text, "authorship": result}})
+        "format": AUTHORSHIP_EXPORT_FORMAT, "artifact_id": artifact_id, "title": title,
+        "content_type": content_type or "text/markdown", "text": text, "authorship": result}})
 
 
 async def _claim_result(artifact_id: str) -> tuple[dict, str, dict]:

@@ -50,6 +50,34 @@ describe('MainHeader — narrow', () => {
     }
   });
 
+  it('offers Workspace details in More, by the name the wide header gives it', async () => {
+    render(<MemoryRouter><HeaderBar activeSource={null} narrowPanel="right" onNarrowPanelChange={() => {}} /></MemoryRouter>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' });
+    expect(await screen.findByRole('menuitem', { name: 'Workspace details' })).toBeTruthy();
+  });
+
+  it('links to the approvals page from the user menu, narrow and wide (B-6180)', async () => {
+    const { unmount } = render(<MemoryRouter><HeaderBar activeSource={null} narrowPanel="right" onNarrowPanelChange={() => {}} /></MemoryRouter>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' });
+    const narrow = await screen.findByRole('menuitem', { name: 'Approvals' });
+    expect(narrow.getAttribute('href')).toMatch(/\/approvals$/);
+    unmount();
+    render(<MemoryRouter><HeaderBar activeSource={null} /></MemoryRouter>);
+    fireEvent.keyDown(screen.getByTitle('User Menu'), { key: 'Enter' });
+    const wide = await screen.findByRole('menuitem', { name: 'Approvals' });
+    expect(wide.getAttribute('href')).toMatch(/\/approvals$/);
+  });
+
+  it('offers no Dark mode control, narrow or wide, while no dark theme exists (B-5861)', async () => {
+    const { unmount } = render(<MemoryRouter><HeaderBar activeSource={null} narrowPanel="right" onNarrowPanelChange={() => {}} /></MemoryRouter>);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' });
+    expect(await screen.findByRole('menuitem', { name: /Trash/ })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /dark mode/i })).toBeNull();
+    unmount();
+    render(<MemoryRouter><HeaderBar activeSource={null} /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: /dark mode/i })).toBeNull();
+  });
+
   it('wide layout has no panel switch', () => {
     render(<MemoryRouter><HeaderBar activeSource={null} /></MemoryRouter>);
     expect(screen.queryByRole('group', { name: 'Panel' })).toBeNull();

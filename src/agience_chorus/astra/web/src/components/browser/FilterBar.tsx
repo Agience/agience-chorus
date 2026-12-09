@@ -58,16 +58,18 @@ export default function FilterBar({
   // A closed drawer is inert and hidden, so its clipped controls are never a click target.
   return (
     <div
+      id="filter-bar"
       data-testid="filter-bar"
       inert={!isOpen}
       aria-hidden={!isOpen}
       className={clsx(
-        "flex items-center justify-between px-6 pr-2 bg-white border-b border-gray-200 overflow-hidden transition-all duration-300 ease-in-out",
-        isOpen ? "max-h-20 opacity-100 py-2" : "invisible max-h-0 opacity-0 border-b-0"
+        // On a narrow screen the filters, Sort and View wrap onto a second row rather than clip.
+        "flex flex-wrap items-center justify-between gap-y-2 px-3 sm:px-6 pr-2 bg-white border-b border-gray-200 overflow-hidden transition-all duration-300 ease-in-out",
+        isOpen ? "max-h-40 opacity-100 py-2" : "invisible max-h-0 opacity-0 border-b-0"
       )}
     >
       {/* Left: Filter Buttons */}
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1">
         {filters.map((filter) => {
           // Get color for each filter type when selected
           const getSelectedColor = () => {
@@ -82,6 +84,7 @@ export default function FilterBar({
             <button
               key={filter.key}
               onClick={() => onFilterChange(filter.key)}
+              aria-pressed={activeFilter === filter.key}
               className={clsx(
                 'flex items-center gap-1.5 px-2 py-1 rounded text-sm font-medium transition-all',
                 activeFilter === filter.key

@@ -72,7 +72,7 @@
   <div class="row" style="margin-bottom:12px">
     <button id="save">Save</button>
     <button id="run" class="primary">Run now</button>
-    <span id="status" class="muted"></span>
+    <span id="status" class="muted" role="status" aria-live="polite"></span>
   </div>
   <div id="resultBox" class="hidden">
     <pre id="result"></pre>
@@ -87,11 +87,11 @@
   <div class="card">
     <h2>Run it on a schedule</h2>
     <div class="row">
-      <select id="every" style="width:auto">
+      <select id="every" style="width:auto" aria-label="How often it runs">
         <option value="every_minutes">Every N minutes</option>
         <option value="daily_at">Daily at (HH:MM UTC)</option>
       </select>
-      <input id="when" style="width:120px" value="60" />
+      <input id="when" style="width:120px" value="60" aria-label="Minutes between runs, or the time of day (HH:MM UTC)" />
       <label style="margin:0;font-weight:400" class="row"><input type="checkbox" id="inbox" checked /> tell me in my Inbox if it fails</label>
       <button id="schedule">Create timer</button>
     </div>
@@ -384,13 +384,30 @@ function render() {
       c.textContent = `${arg}: ${shown.length > 60 ? shown.slice(0, 57) + '…' : shown}`;
       row.querySelector('.links').append(c, ' ');
     }
-    for (const [label, fn] of [['↑', () => move(i, -1)], ['↓', () => move(i, 1)], ['Remove', () => removeStep(i)]]) {
-      const b = document.createElement('button'); b.className = 'small'; b.textContent = label; b.onclick = fn; row.appendChild(b);
+    // Each button names its step; up on the first and down on the last have nowhere to go.
+    for (const [label, name, fn, off] of [
+      ['↑', `Move Step ${i + 1} up`, () => move(i, -1), i === 0],
+      ['↓', `Move Step ${i + 1} down`, () => move(i, 1), i === steps.length - 1],
+      ['Remove', `Remove Step ${i + 1}`, () => removeStep(i), false]]) {
+      const b = document.createElement('button'); b.className = 'small'; b.textContent = label;
+      b.setAttribute('aria-label', name); b.disabled = off; b.onclick = fn; row.appendChild(b);
     }
     return row;
   }) : [Object.assign(document.createElement('div'), { className: 'muted',
     textContent: recipes.length ? 'No steps yet. Start from a recipe, or add one below.'
       : ops.length ? 'No steps yet. Add one below.' : 'No steps yet.' })]));
+  restoreFocus();
+}
+
+// The step whose button had focus when the list was rebuilt: each render puts focus back on it
+// while focus has fallen to the page (a render after a move, and the one after the menu is named).
+let keepFocus = null;
+function restoreFocus() {
+  if (!keepFocus || (document.activeElement && document.activeElement !== document.body)) return;
+  const row = $('steps').querySelectorAll('.step')[keepFocus.index];
+  const b = row && (row.querySelector(`button[aria-label="${keepFocus.name}"]:not([disabled])`)
+    || row.querySelector('button:not([disabled])'));
+  if (b) b.focus();
 }
 
 function status(text, bad) { $('status').textContent = text || ''; $('status').className = bad ? 'err' : 'muted'; }
@@ -447,9 +464,16 @@ function useRecipe(r, op) {
   status('Fill in the fields, then Add step.');
 }
 
+// A move says how it went, and focus follows the step to its new place (the list is rebuilt).
 async function move(i, d) {
   const steps = [...currentSteps()]; const j = i + d; if (j < 0 || j >= steps.length) return;
-  [steps[i], steps[j]] = [steps[j], steps[i]]; await save({ run: { ...ctx.run, type: 'workflow', steps } }); refresh();
+  [steps[i], steps[j]] = [steps[j], steps[i]];
+  keepFocus = { index: j, name: `Move Step ${j + 1} ${d < 0 ? 'up' : 'down'}` };
+  try {
+    status('Saving…');
+    await save({ run: { ...ctx.run, type: 'workflow', steps } }); await refresh();
+    status(`Step moved to ${j + 1}.`);
+  } catch (e) { status(e.message, true); return; }
 }
 // Removing a step removes the links it kept, too; the artifacts they named are untouched.
 async function removeStep(i) {
@@ -579,7 +603,7 @@ $('schedule').onclick = async () => {
   try {
     await saveNow();
     const every = $('every').value, when = $('when').value.trim();
-    const args = { workspace_id: catalog.workspace_id, target_artifact_id: artifactId, title: `${ctx.title || 'Workflow'} (schedule)`, context: ctx };
+    const args = { workspace_id: catalog.workspace_id, target_artifact_id: artifactId, title: `${ctx.title || 'Workflow'} (schedule)` };
     args[every] = every === 'every_minutes' ? Number(when) : when;
     if ($('inbox').checked && catalog.inbox_id) args.inbox_to = catalog.inbox_id;
     // The timer records each run where the workflow keeps its runs, so its key reaches them.

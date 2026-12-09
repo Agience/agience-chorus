@@ -16,10 +16,12 @@ vi.mock('../../../context/auth/AuthContext', async () => { const { createContext
 
 import { ARTIFACT_CHANGED_EVENT, changeOf } from '@/constants/strings';
 import { CollectionPicker } from '../CollectionPicker';
+import { forgetKeptPlaces } from '../keptPlaces';
 
 const at = '2026-11-01T00:00:00Z';
 
 describe('Creating a collection from the picker', () => {
+  beforeEach(() => { forgetKeptPlaces(); });
   beforeEach(() => {
     listPlaces.mockReset().mockResolvedValue([
       { id: 'c-1', name: 'Notes', created_time: at },

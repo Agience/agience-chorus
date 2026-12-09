@@ -1,6 +1,6 @@
 // "Artifact Floating" – full-size movable window for a single artifact on the desktop.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { besideRect, type OpenArtifactOptions, type WindowRect } from '@/utils/windowPlacement';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { besideRect, fitRect, type OpenArtifactOptions, type WindowRect } from '@/utils/windowPlacement';
 import { X, FolderOpen, Info, Pencil, Tag, Calendar, Folder, Layers, History, Share2, Copy } from 'lucide-react';
 import { useShare } from '@/context/share/useShare';
 import { allows } from '@/utils/artifact-permissions';
@@ -33,6 +33,7 @@ import { toast } from 'sonner';
 import { COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE } from '@/utils/content-type';
 import { formatDay } from '@/utils/dates';
 import { keyList, splitList, without } from '@/display-state/lists';
+import { ASSIGN_TO_COLLECTIONS, assignPicker } from '@/components/common/assignToCollections';
 
 /** Which panel is active in the floating window body */
 type ActivePanel = 'content' | 'context' | 'collections' | 'children' | 'history';
@@ -116,6 +117,8 @@ function ContextPanel({ artifact, version }: { artifact: Artifact; version: Arti
 		setEditTags(without(editTags, tag));
 	};
 
+	// Each field's label names its input.
+	const fieldId = useId();
 	const timestamp = useMemo(() => {
 		const date = new Date(artifact.modified_time || artifact.created_time || 0);
 		const now = new Date();
@@ -149,11 +152,12 @@ function ContextPanel({ artifact, version }: { artifact: Artifact; version: Arti
 
 			{/* Title */}
 			<div>
-				<label className="block text-xs font-medium text-gray-500 mb-1">Title</label>
+				<label htmlFor={`${fieldId}-title`} className="block text-xs font-medium text-gray-500 mb-1">Title</label>
 				{isReadOnly ? (
 					<div className="text-sm text-gray-900">{editTitle || 'Untitled'}</div>
 				) : (
 					<input
+						id={`${fieldId}-title`}
 						type="text"
 						value={editTitle}
 						onChange={(e) => setEditTitle(e.target.value)}
@@ -165,11 +169,12 @@ function ContextPanel({ artifact, version }: { artifact: Artifact; version: Arti
 
 			{/* Description */}
 			<div>
-				<label className="block text-xs font-medium text-gray-500 mb-1">Description</label>
+				<label htmlFor={`${fieldId}-description`} className="block text-xs font-medium text-gray-500 mb-1">Description</label>
 				{isReadOnly ? (
 					<div className="text-sm text-gray-700">{editDescription || 'No description'}</div>
 				) : (
 					<textarea
+						id={`${fieldId}-description`}
 						value={editDescription}
 						onChange={(e) => setEditDescription(e.target.value)}
 						className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded resize-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
@@ -181,8 +186,8 @@ function ContextPanel({ artifact, version }: { artifact: Artifact; version: Arti
 
 			{/* Tags */}
 			<div>
-				<label className="flex items-center gap-1.5 text-xs font-medium text-gray-500 mb-1">
-					<Tag className="w-3 h-3" />
+				<label htmlFor={`${fieldId}-tags`} className="flex items-center gap-1.5 text-xs font-medium text-gray-500 mb-1">
+					<Tag className="w-3 h-3" aria-hidden="true" />
 					Tags
 				</label>
 				<div className="flex flex-wrap gap-1 mb-2">
@@ -196,8 +201,9 @@ function ContextPanel({ artifact, version }: { artifact: Artifact; version: Arti
 								<button
 									onClick={() => handleRemoveTag(tag)}
 									className="hover:text-blue-900"
+									aria-label={`Remove tag ${tag}`}
 								>
-									x
+									<span aria-hidden="true">x</span>
 								</button>
 							)}
 						</span>
@@ -208,6 +214,7 @@ function ContextPanel({ artifact, version }: { artifact: Artifact; version: Arti
 				{!isReadOnly && (
 					<div className="flex gap-2">
 						<input
+							id={`${fieldId}-tags`}
 							type="text"
 							value={newTag}
 							onChange={(e) => setNewTag(e.target.value)}
@@ -333,7 +340,7 @@ function CollectionsPanel({ artifact }: { artifact: Artifact }) {
 				onSelect={handleSelectCollections}
 				selectedCollectionIds={containerIds}
 				multiple={true}
-				title="Manage Collections"
+				{...assignPicker(1)}
 			/>
 		</>
 	);
@@ -574,6 +581,8 @@ export default function FloatingCardWindow(props: {
 	// Inline-editable title in the window header
 	const isArtifactWritable = isEditable(artifact);
 	const [localTitle, setLocalTitle] = useState(title);
+	// Several windows can be open at once, so each close button names its artifact.
+	const closeName = `Close ${(localTitle || title).trim() || 'artifact'}`;
 
 	useEffect(() => {
 		if (!isArtifactWritable) return;
@@ -592,7 +601,7 @@ export default function FloatingCardWindow(props: {
 		if (document.activeElement !== titleFieldRef.current) setLocalTitle(title);
 	}, [title, artifactId]);
 
-	const { isSaving: isTitleSaving } = useDebouncedSave(localTitle, {
+	const { isSaving: isTitleSaving, lastSaved: titleSavedAt, saveFailed: titleSaveFailed } = useDebouncedSave(localTitle, {
 		delay: 1000,
 		enabled: isArtifactWritable && localTitle.trim() !== title,
 		onSave: async () => {
@@ -612,6 +621,16 @@ export default function FloatingCardWindow(props: {
 			}
 		},
 	});
+	// The title's save says itself in words, in a status region a screen reader reads: Saving…, then Saved
+	// for a few seconds, or Not saved.
+	const [titleSavedShown, setTitleSavedShown] = useState(false);
+	useEffect(() => {
+		if (!titleSavedAt) return;
+		setTitleSavedShown(true);
+		const t = setTimeout(() => setTitleSavedShown(false), 3000);
+		return () => clearTimeout(t);
+	}, [titleSavedAt]);
+	const titleSaveText = isTitleSaving ? 'Saving…' : titleSaveFailed ? 'Not saved' : titleSavedShown ? 'Saved' : '';
 
 	// ─── Drag-and-drop for container viewers ─────────────────────────────────
 
@@ -667,20 +686,22 @@ export default function FloatingCardWindow(props: {
 	const [rect, setRect] = useState<Rect>(() => {
 		const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
 		const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-		const w = Math.min(initialRect?.w ?? 720, Math.max(420, vw - 160));
+		// Never wider than the screen: on a phone it fills the width less a margin.
+		const w = Math.min(initialRect?.w ?? 720, Math.max(420, vw - 160), vw - 16);
+		const m = vw - w < 32 ? 8 : 16;
 		const h = Math.min(initialRect?.h ?? 520, Math.max(320, vh - 200));
 		const cx = (vw - w) / 2;
 		const cy = (vh - h) / 2;
 		// Opened from another window: beside it, so the opener stays in view.
 		const beside = !initialRect && openedFrom ? besideRect(openedFrom, w, h, vw, vh) : null;
-		if (beside) return { ...beside, w, h };
+		if (beside) return fitRect({ ...beside, w, h }, vw, vh);
 		const cascade = windowIndex * 30;
 		const cascadedX = cx + cascade;
 		const cascadedY = cy + cascade;
 		const inBounds = cascadedX >= 16 && cascadedX <= vw - w - 16 && cascadedY >= 16 && cascadedY <= vh - h - 16;
-		const x = Math.max(16, Math.min(initialRect?.x ?? (inBounds ? cascadedX : cx), vw - w - 16));
+		const x = Math.max(m, Math.min(initialRect?.x ?? (inBounds ? cascadedX : cx), vw - w - m));
 		const y = Math.max(16, Math.min(initialRect?.y ?? (inBounds ? cascadedY : cy), vh - h - 16));
-		return { x, y, w, h };
+		return fitRect({ x, y, w, h }, vw, vh);
 	});
 
 	// An artifact opened from this window opens beside it.
@@ -694,15 +715,7 @@ export default function FloatingCardWindow(props: {
 		{ dragging: false, dx: 0, dy: 0, shiftHeld: false }
 	);
 
-	const clampRect = useCallback((next: Rect): Rect => {
-		const vw = window.innerWidth;
-		const vh = window.innerHeight;
-		const x = Math.max(8, Math.min(next.x, vw - 80));
-		const y = Math.max(8, Math.min(next.y, vh - 80));
-		const w = Math.max(360, Math.min(next.w, vw - 16));
-		const h = Math.max(260, Math.min(next.h, vh - 16));
-		return { x, y, w, h };
-	}, []);
+	const clampRect = useCallback((next: Rect): Rect => fitRect(next, window.innerWidth, window.innerHeight), []);
 
 	const syncRectFromDom = useCallback(() => {
 		const el = containerRef.current;
@@ -959,7 +972,10 @@ export default function FloatingCardWindow(props: {
 					) : (
 						<div className="text-sm font-medium text-gray-800 break-words">{localTitle}</div>
 					)}
-					{isTitleSaving && <span className="text-[10px] text-blue-400 flex-shrink-0">•</span>}
+					<span role="status" aria-live="polite" data-testid="title-save-status"
+						className={`text-xs flex-shrink-0 ${titleSaveFailed && !isTitleSaving ? 'text-red-600' : 'text-gray-500'}`}>
+						{titleSaveText}
+					</span>
 					{dragRef.current.shiftHeld && dragRef.current.dragging && (
 						<span className="ml-2 text-xs text-blue-600 flex-shrink-0">(shift to snap)</span>
 					)}
@@ -976,7 +992,8 @@ export default function FloatingCardWindow(props: {
 							e.stopPropagation();
 							togglePanel('collections');
 						}}
-						title="Collections"
+						title={ASSIGN_TO_COLLECTIONS}
+						label={ASSIGN_TO_COLLECTIONS}
 					>
 						<FolderOpen />
 					</IconButton>
@@ -993,7 +1010,7 @@ export default function FloatingCardWindow(props: {
 								share.openShare(String(artifact.id));
 							}}
 							title="Share"
-							aria-label="Share"
+							label="Share"
 						>
 							<Share2 />
 						</IconButton>
@@ -1011,7 +1028,7 @@ export default function FloatingCardWindow(props: {
 							void copyId(String(artifact.id));
 						}}
 						title="Copy ID"
-						aria-label="Copy ID"
+						label="Copy ID"
 					>
 						<Copy />
 					</IconButton>
@@ -1029,6 +1046,7 @@ export default function FloatingCardWindow(props: {
 							togglePanel('history');
 						}}
 						title="History"
+						label="History"
 					>
 						<History />
 					</IconButton>
@@ -1046,6 +1064,7 @@ export default function FloatingCardWindow(props: {
 								togglePanel('children');
 							}}
 							title="Children"
+							label="Children"
 						>
 							<Layers />
 						</IconButton>
@@ -1063,6 +1082,7 @@ export default function FloatingCardWindow(props: {
 							togglePanel('context');
 						}}
 						title="Context"
+						label="Context"
 					>
 						<Info />
 					</IconButton>
@@ -1080,6 +1100,7 @@ export default function FloatingCardWindow(props: {
 								toggleEdit();
 							}}
 							title="Edit"
+							label="Edit"
 						>
 							<Pencil />
 						</IconButton>
@@ -1095,7 +1116,8 @@ export default function FloatingCardWindow(props: {
 							e.stopPropagation();
 							onClose();
 						}}
-						title="Close"
+						title={closeName}
+						label={closeName}
 					>
 						<X />
 					</IconButton>

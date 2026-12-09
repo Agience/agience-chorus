@@ -1,6 +1,7 @@
 ﻿import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { existsSync } from 'fs'
+import { availableParallelism } from 'os'
 import { fileURLToPath } from 'url'
 import { dirname, resolve } from 'path'
 import { contentTypesPlugin } from './plugins/content-types-plugin'
@@ -100,6 +101,10 @@ export default defineConfig({
   ],
   test: {
     environment: 'jsdom',
+    // Past 8 forks the suite is no faster: on a 22-core box, three suites at once took 79 s with
+    // 8 forks each and with 21, and 97 s with 4. The forks past 8 only load the box, so suites
+    // that run beside them (other checks on the CI node) slow down.
+    maxWorkers: Math.max(1, Math.min(8, availableParallelism() - 1)),
     globals: true,
     setupFiles: './src/test/setup.ts',
     env: {

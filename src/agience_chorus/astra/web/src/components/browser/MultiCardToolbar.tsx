@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
 import { withoutKey } from '@/display-state/lists';
+import { ASSIGN_TO_COLLECTIONS } from '@/components/common/assignToCollections';
 
 interface MultiCardToolbarProps {
   selectedCount: number;
@@ -68,7 +69,7 @@ export default function MultiCardToolbar({
   if (hasLive) actions.push({ key: 'archive', label: 'Archive', icon: <FiArchive className="w-4 h-4" />, onSelect: onArchive, primary: true });
   if (hasArchived && onRestore) actions.push({ key: 'restore', label: 'Restore', icon: <FiRotateCcw className="w-4 h-4" />, onSelect: onRestore, primary: true });
   actions.push({ key: 'tag', label: 'Tag', icon: <FiTag className="w-4 h-4" />, onSelect: onAddTags, title: 'Add tags', primary: true });
-  actions.push({ key: 'collect', label: 'Collect', icon: <FiFolder className="w-4 h-4" />, onSelect: onMove, title: 'Add to collections' });
+  actions.push({ key: 'collect', label: ASSIGN_TO_COLLECTIONS, icon: <FiFolder className="w-4 h-4" />, onSelect: onMove, title: ASSIGN_TO_COLLECTIONS });
   if (hasLive) actions.push({ key: 'remove', label: 'Remove', icon: <FiLogOut className="w-4 h-4" />, onSelect: onDrop, title: dropTitle, menuLabel: dropTitle });
   if (canDelete) actions.push({ key: 'delete', label: 'Delete', icon: <FiTrash2 className="w-4 h-4" />, onSelect: onDelete, danger: true });
   const overflow = withoutKey(actions, a => Boolean(a.primary), true);

@@ -1,11 +1,11 @@
 // api/workspaces.ts
 
 import type { RemoveResult } from '../utils/removal';
-import { get, getList, LIST_PAGE, post, postList, patch, del } from './api';
+import { get, getList, post, patch } from './api';
 import { WORKSPACE_CONTENT_TYPE } from '@/utils/content-type';
 import { subscribeEvents, type BusEvent } from './events';
 import { completeFromFeed } from './feedArtifact';
-import { namedCreate, updateArtifact } from './artifacts';
+import { deleteArtifact, namedCreate, removeFromContainer, updateArtifact } from './artifacts';
 import {
   WorkspaceResponse,
   WorkspaceCreate,
@@ -13,13 +13,13 @@ import {
 } from './types/workspace';
 import { ArtifactResponse, ArtifactCreate, ArtifactUpdate } from './types/artifact';
 import { stringifyArtifactContext } from '@/utils/artifactContext';
+import { coreBatch, coreListing, coreMove, coreRead, coreRoots } from './core';
 
 // list all workspaces accessible to the caller, oldest first, from Mantle. Each `name` is the
 // title Mantle shows it by. The list takes no Crystal call, so a slow or refused Crystal never
 // holds back the tabs or their names (BUG-119); what Crystal adds comes from `workspaceMarks`.
 export async function listWorkspaces(): Promise<WorkspaceResponse[]> {
-  return getList<WorkspaceResponse>(
-    '/artifacts/visible?content_type=' + encodeURIComponent(WORKSPACE_CONTENT_TYPE));
+  return coreRoots(WORKSPACE_CONTENT_TYPE) as unknown as Promise<WorkspaceResponse[]>;
 }
 
 /** What Crystal adds to a listed workspace: `inbox` on the one the workspace type keeps (each
@@ -70,7 +70,7 @@ export function withWorkspaceMarks(list: WorkspaceResponse[], marks: WorkspaceMa
 
 // get one workspace
 export async function getWorkspace(id: string): Promise<WorkspaceResponse> {
-  return get<WorkspaceResponse>(`/artifacts/${id}`);
+  return coreRead(id) as unknown as Promise<WorkspaceResponse>;
 }
 
 // create new workspace
@@ -97,16 +97,7 @@ export async function updateWorkspace(
 export async function listWorkspaceArtifacts(
   workspaceId: string
 ): Promise<{ items: ArtifactResponse[]; order_version?: number }> {
-  const url = `/artifacts/${encodeURIComponent(workspaceId)}/children`;
-  const res = await get(url, { params: { limit: LIST_PAGE } }) as ArtifactResponse[]
-    | { items: ArtifactResponse[]; order_version?: number; has_more?: boolean };
-  if (Array.isArray(res)) return { items: res };
-  if (!res.has_more) return res;
-  // Past one page (2026-11-13: lists stopped at the first 100): the rest, followed and kept once by
-  // id, after the first page that carries `order_version`.
-  const rest = await getList<ArtifactResponse>(url, { params: { offset: res.items.length } });
-  const seen = new Set(res.items.map((a) => a.id));
-  return { ...res, items: [...res.items, ...rest.filter((a) => !seen.has(a.id))] };
+  return coreListing(workspaceId);
 }
 
 // add an artifact
@@ -131,32 +122,21 @@ export function deleteWorkspaceArtifact(
   _workspaceId: string,
   artifactId: string
 ): Promise<void> {
-  return del(`/artifacts/${artifactId}`);
+  return deleteArtifact(artifactId);
 }
 
 export function removeWorkspaceArtifact(
   workspaceId: string,
   artifactId: string,
 ): Promise<RemoveResult> {
-  // ⛑ `DELETE /artifacts/{container_id}/children/{artifact_id}` since 2026-08-26 (audit
-  // M2 + M4). It was `POST /artifacts/{artifact_id}/remove` with the container in the BODY --
-  // the inverse of every other two-id operation, and the reason the verb could not simply
-  // change: `DELETE` with a request body has no defined semantics in HTTP and
-  // intermediaries may drop it. Moving the container into the PATH is what makes the
-  // bodyless `DELETE` possible, so the two moved together.
-  return del(`/artifacts/${encodeURIComponent(workspaceId)}/children/${encodeURIComponent(artifactId)}`);
+  return removeFromContainer(workspaceId, artifactId);
 }
 
 // batch fetch artifacts across all accessible workspaces
 export async function getWorkspaceArtifactsBatchGlobal(
   artifactIds: string[]
 ): Promise<ArtifactResponse[]> {
-  // ⛑ `postList`, not a raw `post` reading `res.artifacts`. That key was retired when
-  // `/artifacts/batch` moved to the one page shape, so the read returned `undefined` and
-  // `?? []` turned it into an empty list — this search found nothing and said nothing.
-  // `include_archived`: these are ids a search returned, and a search of the archived segment
-  // returns archived ones.
-  return postList<ArtifactResponse>('/artifacts/batch', { artifact_ids: artifactIds, include_archived: true });
+  return coreBatch(artifactIds);
 }
 
 // move artifact between workspaces
@@ -168,33 +148,15 @@ export async function moveArtifactToWorkspace(
   return post(`/artifacts/${artifactId}/op/move`, { target_container_id: targetWorkspaceId });
 }
 
-// find artifacts similar to a freeform text input
-export function findSimilarText(
-  input: string
-): Promise<ArtifactResponse[]> {
-  return post('/artifacts/recall', { query_text: input });
-}
 
-// find artifacts similar to a given artifact in the same workspace
-export function findSimilarArtifact(
-  artifactId: string
-): Promise<ArtifactResponse[]> {
-  // Passes the artifact's ID as the query text to the shared recall endpoint.
-  return post('/artifacts/recall', { query_text: artifactId });
-}
-
-/** Mantle moves `ids`, in that order, to sit just before `beforeId` (last when it is null). */
+/** The core moves `ids`, in that order, to sit just before `beforeId` (last when it is null). */
 export async function moveWorkspaceArtifacts(
   workspaceId: string,
   ids: string[],
   beforeId: string | null,
   version?: number
 ): Promise<{ ok: boolean; version: number }> {
-  const result = await patch<{ order_version: number }>(`/artifacts/${workspaceId}/children/order`, {
-    move_ids: ids,
-    ...(beforeId ? { before_id: beforeId } : {}),
-    ...(version !== undefined ? { order_version: version } : {}),
-  });
+  const result = await coreMove(workspaceId, ids, beforeId, version);
   return { ok: true, version: result.order_version };
 }
 

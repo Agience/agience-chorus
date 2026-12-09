@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { FiMoon, FiSun, FiUser, FiChevronDown, FiSettings, FiSearch, FiGrid } from 'react-icons/fi';
+import { FiUser, FiChevronDown, FiSettings, FiSearch, FiGrid, FiCheckSquare } from 'react-icons/fi';
 import { HelpCircle, Link2, MessageCircle, MoreHorizontal, Send, Share2, Trash2 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -25,6 +25,7 @@ import { useUpgradePrompt } from '@/hooks/useUpgradePrompt';
 import { useAddressedFlag } from '@/hooks/useAddressedView';
 import { getArtifact } from '@/api/artifacts';
 import { allows } from '@/utils/artifact-permissions';
+import { approvalsUrl } from '@/utils/approvalsUrl';
 
 // No 'llm-keys' section: the platform does not expose model selection to the user.
 type SettingsSection = 'profile' | 'billing';
@@ -66,7 +67,6 @@ export default function HeaderBar({
   onNarrowPanelChange,
 }: HeaderBarProps) {
   const narrow = narrowPanel !== undefined;
-  const [darkMode, setDarkMode] = useState(false);
 
   // Each dialog has its own address, so Back closes it and the address can be shared or reloaded.
   const [showSettings, setShowSettings] = useAddressedFlag('open', 'settings');
@@ -114,11 +114,6 @@ export default function HeaderBar({
     return () => window.removeEventListener(OPEN_TRASH_EVENT, open);
   }, [setShowTrash]);
 
-  const toggleDarkMode = () => {
-    setDarkMode(!darkMode);
-    // Toggles local state only; no theme change is wired up to consume it.
-  };
-
   // Through the auth provider: as a service provider it also ends the IdP's session, without which
   // the next visit is handed a new token and signs straight back in. No navigation here: one started
   // now would race the provider's.
@@ -155,10 +150,11 @@ export default function HeaderBar({
         content_type: CHAT_CONTENT_TYPE,
         context: JSON.stringify(chatContext),
       });
-      setQuickAddText('');
-      if (artifact && onArtifactCreated) {
-        onArtifactCreated(artifact);
-      }
+      // The question leaves the box only once its chat is made: a failed create (said by its own
+      // notice) keeps it there to send again, and so does anything typed while it was saving.
+      if (!artifact) return;
+      setQuickAddText(current => (current.trim() === text ? '' : current));
+      onArtifactCreated?.(artifact);
     } catch (error) {
       console.error('[HeaderBar] Chat artifact creation failed', error);
     }
@@ -187,6 +183,7 @@ export default function HeaderBar({
           }
         }}
         placeholder="Ask anything..."
+        aria-label="Ask anything"
         className={`w-full min-w-0 pl-11 ${narrow ? 'pr-12 py-3' : 'pr-10 py-2.5'} text-sm border border-border rounded-lg bg-white/95 shadow-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all placeholder:text-muted-foreground/70 disabled:cursor-not-allowed disabled:opacity-70`}
       />
       <div className={`absolute ${narrow ? 'right-0' : 'right-2'} top-1/2 -translate-y-1/2 flex items-center gap-1`}>
@@ -263,17 +260,17 @@ export default function HeaderBar({
           <div className="flex-1" />
           {canShareWorkspace && (
             <IconButton size="lg" variant="ghost" className={NARROW_TARGET}
-                        onClick={() => setShowShare(true)} title="Share this workspace" aria-label="Share workspace">
+                        onClick={() => setShowShare(true)} title="Share this workspace" label="Share workspace">
               <Share2 />
             </IconButton>
           )}
           <IconButton size="lg" variant="ghost" className={NARROW_TARGET}
-                      onClick={() => setShowHelp(true)} title="Help" aria-label="Open help">
+                      onClick={() => setShowHelp(true)} title="Help" label="Open help">
             <HelpCircle />
           </IconButton>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <IconButton size="lg" variant="ghost" className={NARROW_TARGET} title="More" aria-label="More">
+              <IconButton size="lg" variant="ghost" className={NARROW_TARGET} title="More" label="More">
                 <MoreHorizontal />
               </IconButton>
             </DropdownMenuTrigger>
@@ -281,17 +278,16 @@ export default function HeaderBar({
               {user?.email && <div className="px-2 py-2 text-xs text-gray-500 truncate">{user.email}</div>}
               {activeWorkspaceId && (
                 <DropdownMenuItem className="min-h-11" onSelect={() => void handleOpenBindings()}>
-                  <Link2 className="h-4 w-4" /> Workspace bindings
+                  <Link2 className="h-4 w-4" /> Workspace details
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem className="min-h-11" onSelect={() => setShowTrash(true)}>
                 <Trash2 className="h-4 w-4" /> Trash
               </DropdownMenuItem>
-              <DropdownMenuItem className="min-h-11" onSelect={toggleDarkMode}>
-                {darkMode ? <FiSun className="h-4 w-4" /> : <FiMoon className="h-4 w-4" />}
-                {darkMode ? 'Light mode' : 'Dark mode'}
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
+              <DropdownMenuItem className="min-h-11" asChild>
+                <a href={approvalsUrl()}><FiCheckSquare className="h-4 w-4" /> Approvals</a>
+              </DropdownMenuItem>
               <DropdownMenuItem className="min-h-11" onSelect={() => setShowSettings(true)}>
                 <FiSettings className="h-4 w-4" /> Settings
               </DropdownMenuItem>
@@ -331,7 +327,7 @@ export default function HeaderBar({
             variant="ghost"
             onClick={handleOpenBindings}
             title="Workspace details"
-            aria-label="Workspace details"
+            label="Workspace details"
           >
             <Link2 />
           </IconButton>
@@ -344,7 +340,7 @@ export default function HeaderBar({
             variant="ghost"
             onClick={() => setShowShare(true)}
             title="Share this workspace"
-            aria-label="Share workspace"
+            label="Share workspace"
           >
             <Share2 />
           </IconButton>
@@ -356,7 +352,7 @@ export default function HeaderBar({
           variant="ghost"
           onClick={() => setShowTrash(true)}
           title="Trash"
-          aria-label="Open Trash"
+          label="Open Trash"
         >
           <Trash2 />
         </IconButton>
@@ -367,19 +363,9 @@ export default function HeaderBar({
           variant="ghost"
           onClick={() => setShowHelp(true)}
           title={`Help (Shortcuts: ${shortcutHint} or ?)`}
-          aria-label="Open help"
+          label="Open help"
         >
           <HelpCircle />
-        </IconButton>
-
-        {/* Dark Mode Toggle */}
-        <IconButton
-          size="lg"
-          variant="ghost"
-          onClick={toggleDarkMode}
-          title={darkMode ? 'Light Mode' : 'Dark Mode'}
-        >
-          {darkMode ? <FiSun /> : <FiMoon />}
         </IconButton>
 
         {/* User menu: a portal at the window layer, above the panels. */}
@@ -401,6 +387,9 @@ export default function HeaderBar({
           <DropdownMenuContent align="end" className="w-56">
             <div className="px-2 py-2 text-sm text-gray-600 truncate">{user?.email}</div>
             <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <a href={approvalsUrl()}><FiCheckSquare className="w-4 h-4" /> Approvals</a>
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setShowSettings(true)}>
               <FiSettings className="w-4 h-4" />
               Settings

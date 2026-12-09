@@ -9,6 +9,7 @@ import {
 import { Artifact } from '../../context/workspace/workspace.types';
 import { getStableArtifactId } from '@/utils/artifact-identifiers';
 import { dropOn } from '@/api/drops';
+import { addArtifactsToCollection } from '@/utils/addToCollection';
 import { refusalReasons } from '@/utils/dropRefusal';
 import { errorDetail } from '@/utils/errorDetail';
 import { toast } from 'sonner';
@@ -339,6 +340,16 @@ export const CardGridItem = ({
 
     const targetId = String(artifact.root_id ?? artifact.id);
     const workspaceId = activeSource?.type === 'workspace' ? activeSource.id : undefined;
+    // A drop whose op is the platform's own add is the person's add, made in their session by the
+    // one add path a drop on the open collection takes, so the link shares as every add does.
+    if (dropZone?.native === 'members.add') {
+      const held = await addArtifactsToCollection(targetId, ids);
+      if (held > 0) {
+        toast.success(held > 1 ? `Added ${held} items` : 'Added 1 item');
+        if (activeSource?.id) await refreshArtifacts(activeSource.id);
+      }
+      return;
+    }
     try {
       const got = await dropOn(targetId, ids, workspaceId);
       if (got.accepted.length) {
@@ -431,6 +442,7 @@ export const CardGridItem = ({
             onMouseUp={(e) => e.stopPropagation()}
             onClick={(e) => { e.stopPropagation(); onRemove(artifact); }}
             title="Remove from panel"
+            label="Remove from panel"
           >
             <XIcon />
           </IconButton>
@@ -452,6 +464,7 @@ export const CardGridItem = ({
           onMouseUp={(e) => e.stopPropagation()}
           onClick={(e) => { e.stopPropagation(); onRemove(artifact); }}
           title={removeLabel}
+          label={removeLabel}
         >
           <XIcon />
         </IconButton>

@@ -10,45 +10,30 @@ vi.mock('../api', () => ({
 	put: vi.fn(),
 }));
 
-import { get, getList } from '../api';
+import { get } from '../api';
 import { listWorkspaceArtifacts } from '../workspaces';
 
 const mockedGet = get as unknown as ReturnType<typeof vi.fn>;
-const mockedGetList = getList as unknown as ReturnType<typeof vi.fn>;
 
 describe('api/workspaces (TypeScript helpers)', () => {
 	beforeEach(() => {
-		vi.clearAllMocks();
+		vi.resetAllMocks();
 	});
 
-	it('returns items envelope from API', async () => {
+	it('returns the members the core lists in an items envelope', async () => {
 		mockedGet.mockResolvedValueOnce({
 			items: [
-				{ id: 'c1', content: 'Artifact 1', state: 'live', context: '{}', collection_ids: [] },
+				{ id: 'c1', content_type: 'text/markdown', created_at: 1, updated_at: 2, context: {}, content: 'Artifact 1' },
 			],
-			order_version: 3,
+			next: null,
 		});
 
 		const result = await listWorkspaceArtifacts('ws-1');
 
 		expect(result).toEqual({
 			items: [
-				expect.objectContaining({ id: 'c1' }),
+				expect.objectContaining({ id: 'c1', content: 'Artifact 1', state: 'live' }),
 			],
-			order_version: 3,
 		});
-	});
-
-	it('follows has_more past the first page, keeping order_version and each item once', async () => {
-		mockedGet.mockResolvedValueOnce({
-			items: [{ id: 'c1' }, { id: 'c2' }], order_version: 7, has_more: true,
-		});
-		mockedGetList.mockResolvedValueOnce([{ id: 'c2' }, { id: 'c3' }]);
-
-		const result = await listWorkspaceArtifacts('ws-1');
-
-		expect(mockedGetList).toHaveBeenCalledWith('/artifacts/ws-1/children', { params: { offset: 2 } });
-		expect(result.order_version).toBe(7);
-		expect(result.items.map((a) => a.id)).toEqual(['c1', 'c2', 'c3']);
 	});
 });

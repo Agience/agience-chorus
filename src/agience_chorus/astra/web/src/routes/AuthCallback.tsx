@@ -2,10 +2,11 @@ import { clearPkce, pkceState, pkceVerifier, saveToken } from '@/display-state/s
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
-import { postForm, post } from '../api/api';
+import api, { postForm, post } from '../api/api';
 import { getRuntimeConfig } from '../config/runtime';
 import { useAuth } from '../hooks/useAuth';
 import { postLoginRedirectTarget } from '../auth/postLoginRedirect';
+import { replayUnsavedWrite } from '../auth/sessionEnd';
 
 const { clientId: CLIENT_ID } = getRuntimeConfig();
 
@@ -67,7 +68,7 @@ const AuthCallback: React.FC = () => {
     });
 
     postForm<{ access_token: string }>(`/auth/token`, body)
-      .then(({ access_token }) => {
+      .then(async ({ access_token }) => {
         // Cleanup PKCE data
         clearPkce();
 
@@ -75,6 +76,8 @@ const AuthCallback: React.FC = () => {
         // If there's a pending invite token, send the user to the claim page
         // so it can finish accepting; otherwise go home.
         saveToken(access_token);
+        // An edit a session refused as it ended is sent again with this sign-in (auth/sessionEnd).
+        await replayUnsavedWrite((w) => api.request({ method: w.method, url: w.url, data: w.data }));
         const target = postLoginRedirectTarget();
         console.log('[AuthCallback] token stored, redirecting to', target);
         window.location.href = target;

@@ -5,13 +5,50 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The user menu (and More on a narrow screen) has Approvals, which opens the approvals page, where a person approves or declines what was asked of them.
+
+### Changed
+
+- Each artifact window's close button, and the editor's, is named Close and the artifact's title.
+- Every way to assign an artifact to collections opens one picker, titled "Assign 1 artifact to collections" (or the count), with a confirm button that reads Assign.
+- A workspace made by dropping artifacts on the header is named from them (the first one's name, and how many more), and one made from an untitled workspace card from the card, so no workspace is made unnamed.
+- An empty workspace offers only what fills it: New artifact, Upload, or drop a file. Create a workspace is offered only when no workspace is open.
+- A new artifact named after its type (Untitled Markdown) takes its name from its first line when it is saved with one. A name the person gives is never replaced.
+- A workspace tab reads its name alone; only workspaces that share a name add the day or the minute they were made, and no label shows seconds.
+- Adding an artifact to collections has one name, Assign to collections, in the right-click menu, the selection toolbar (which read Collect) and the open artifact's window (which read Collections).
+- In an artifact's right-click menu, Archive, Remove from workspace and Delete each carry a short line saying what they do, and Delete sits apart from the other two.
+
+### Removed
+
+- The Dark mode button in the header and the Dark mode item in More, which flipped their own icon and changed nothing else: no dark theme exists for them to turn on.
+
 ## [0.5.6] - 2026-12-06
 
 ### Changed
+- The create list opens on the everyday types (Markdown, Plain text, Collection, Chat), each declared by its type, with the rest under one More group.
+- The preview before an invite names the item and its parents by title, the person reading it as You (and an item they made as made by you), each other person by name with their role (the actions on hover), and counts in the singular or plural.
+- The first backlog item in a collection with no Number provider asks for the provider's name and prefix, makes it in the collection and links it, then creates the item; no link name or id is typed. A type names what a create needs set up in its `ui.setup`, per link.
+- An artifact window fits the screen's width on a phone, with Close on screen, and a window dragged or resized past the right edge comes back in.
+- A Show chip that is on can be turned off when its count drops to 0, and each Show chip says whether it is on to a screen reader.
+- History says which version is chosen and which is current to a screen reader, and a list or version that could not be loaded offers Try again.
+- On a phone the More menu offers Workspace details, by the name the wide header gives it.
+- A right-click or a long touch on a workspace tab opens a menu with the workspace's full name, Rename, Close tab and Delete workspace, so a phone can rename a workspace and a delete is always chosen from the menu.
 - The web app shows an error when an artifact's content cannot be loaded: a content URI that answers 403 or 404, or a content URL that cannot be signed, no longer shows the error page as the artifact's text or a blank viewer. Whether content is embedded as an image, audio, video or PDF comes from the type registry, and one hook reads the signed content URL for every viewer.
 - Archiving a selection in the web app shows one notice, with one Undo that restores every artifact archived. Adding tags to a selection says how many artifacts refused the change, instead of passing over a refusal.
 
 ### Fixed
+- An artifact archived from anywhere (its menu, the selection toolbar, the open artifact) is counted by the Archived chip at once, without a reload, and the All and Archived chips say which one is on.
+- The command palette's Create Workspace and Create Collection make what they name: a workspace is named in the same dialog as the New workspace button, and a collection is made in the open workspace.
+- The Bulk Tags dialog takes a tag typed without Enter, names each tag's remove button, says when the tags are saved, and asks before Replace with no tags clears every tag.
+- The workflow view names each step's buttons (Move Step 2 up, Remove Step 2), disables up on the first step and down on the last, says when a move is saved or why it failed, keeps focus on the moved step, and names its schedule fields. An artifact window opens within the screen on a phone.
+- A workspace's Filters button opens the drawer that holds the state filters, Sort and View, which had no control to open it; on a narrow screen the drawer wraps onto a second row instead of cutting Sort and View off.
+- Assign to collections lists what Search finds for the name typed, shows the last list at once while it reads again, never offers "No collections yet" for a selection already in a collection, says whether each row is ticked, and names its search box.
+- A drop onto a collection's card adds through the same path as a drop on the open collection, in the person's own session, so a collaborator can open what was dropped. A type's drop names the native target its op dispatches to, and the web app takes that path itself for the platform's add.
+- A timer can run on changes in a collection from its own view: Runs offers "When something changes in a collection", the collection is chosen by title, and the changes are named in words (an artifact added, changed or removed).
+- The New workspace dialog's Create reads Creating… and cannot be pressed again while the workspace is made, a refused create is explained in the dialog, which stays open with what was typed, and the Description box is named by its label.
+- The header's Ask anything box keeps the question when its chat cannot be made, so it can be sent again, and is named Ask anything for a screen reader.
 - A refused drop on a card names the server's reason instead of the request's status code, and an item a drop did not take says why: the server's reason when it gives one, else that it could not be read with the drop or the card does not take its type.
 - A collection created from the collection picker is ticked beside those already ticked and shows at once in the sidebar and every list. The picker lists collections and workspaces in one call and says so when that call fails.
 - An artifact's editor and its dialog change its collections in one membership call. A refused change is shown, and the content edit saved with it is kept.

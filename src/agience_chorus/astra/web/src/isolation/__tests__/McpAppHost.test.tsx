@@ -631,7 +631,8 @@ describe('McpAppHost', () => {
       expect(createArtifactMock).not.toHaveBeenCalled();
       expect(updateArtifactMock).toHaveBeenCalledWith({ id: 'key-1', context: expect.any(String) });
       expect(JSON.parse(updateArtifactMock.mock.calls[0][0].context)).toEqual({
-        content_type: KEY_TYPE, title: 'CI', collections: ['c-1'], collection_titles: { 'c-1': 'Notes' },
+        // A title the view sends is not kept: the Key's view reads its collections' titles on each open.
+        content_type: KEY_TYPE, title: 'CI', collections: ['c-1'],
         actions: ['read'], expires_at: IN_30_DAYS, agent: 'agent-1' });
       const answer = JSON.parse(responseFor(posted, 17)!.result!.content[0].text);
       expect(answer).toMatchObject({ id: 'key-1', hint: 'abcd', expires_at: IN_30_DAYS });

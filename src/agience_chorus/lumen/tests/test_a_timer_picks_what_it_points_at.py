@@ -33,11 +33,6 @@ def test_each_link_field_is_chosen_with_the_picker():
 
 def test_the_view_has_no_id_text_box():
     inputs = re.findall(r"<input[^>]*>", VIEW)
-    assert all("data-kind=" in i or 'id="operation"' in i for i in inputs), inputs
+    assert all("data-kind=" in i or "data-event=" in i or 'id="operation"' in i for i in inputs), inputs
     for gone in ('id="target"', 'id="resultsTo"', 'id="inboxTo"', "artifact id"):
         assert gone not in VIEW, gone
-
-
-def test_a_pick_is_shown_by_its_title():
-    assert "titles[k] || id" in VIEW
-    assert "timer.titles" in VIEW

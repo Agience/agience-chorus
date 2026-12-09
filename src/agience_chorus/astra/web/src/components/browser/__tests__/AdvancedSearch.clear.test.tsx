@@ -9,8 +9,6 @@ vi.mock('../../../api/search', () => ({
   searchGlobal: (...a: unknown[]) => searchGlobalMock(...a),
   searchWorkspace: vi.fn(),
   searchCollection: vi.fn(),
-  getWorkspaceSuggestions: vi.fn(() => Promise.resolve({ tags: [], titles: [] })),
-  getCollectionSuggestions: vi.fn(() => Promise.resolve({ tags: [], titles: [] })),
 }));
 
 vi.mock('@/context/shortcuts/useShortcuts', () => ({
@@ -31,7 +29,7 @@ function searchExactly(term: string) {
 describe('AdvancedSearch Clear', () => {
   it('leaves no line naming the search it cleared', async () => {
     searchGlobalMock.mockResolvedValue({ ...empty, query_text: '="budget"' });
-    render(<AdvancedSearch scope="global" scopeId="" enableSuggestions={false} compact />);
+    render(<AdvancedSearch scope="global" scopeId="" compact />);
     searchExactly('budget');
     await act(async () => {});
     expect(screen.getByTestId('sent-query')).toHaveTextContent('="budget"');
@@ -44,7 +42,7 @@ describe('AdvancedSearch Clear', () => {
     let answer: (v: typeof empty) => void = () => {};
     searchGlobalMock.mockReturnValue(new Promise((r) => { answer = r; }));
     const onResults = vi.fn();
-    render(<AdvancedSearch scope="global" scopeId="" enableSuggestions={false} compact onResults={onResults} />);
+    render(<AdvancedSearch scope="global" scopeId="" compact onResults={onResults} />);
     searchExactly('budget');
 
     fireEvent.click(screen.getByTitle('Clear (Esc)'));

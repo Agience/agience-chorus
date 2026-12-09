@@ -150,7 +150,7 @@ describe('InviteClaimPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Accept invite' }));
     expect(await screen.findByText(/setting up access/i)).toBeInTheDocument();
     expect(await screen.findByText('opened', {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(getMock).toHaveBeenCalledWith('/artifacts/col-42');
+    expect(getMock).toHaveBeenCalledWith('/core/nodes/col-42');
     expect(getMock.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 

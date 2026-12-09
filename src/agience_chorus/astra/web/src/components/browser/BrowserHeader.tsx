@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
-import { FiChevronDown, FiPlus, FiSave, FiUpload, FiX } from 'react-icons/fi';
+import { FiChevronDown, FiPlus, FiSave, FiSliders, FiUpload, FiX } from 'react-icons/fi';
 import { FolderOpen } from 'lucide-react';
 import type { ActiveSource } from '../../types/workspace';
 import type { ViewChoices } from '../../api/collections';
@@ -11,6 +11,14 @@ import { usePreferences } from '../../hooks/usePreferences';
 import { useCompactWhenTight } from '../../hooks/useCompactWhenTight';
 import { workspaceLabels } from '@/utils/workspaceLabels';
 import { isAgienceDrag, getDroppedArtifactIds } from '@/dnd/agienceDrag';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '../ui/context-menu';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,6 +65,9 @@ export default function BrowserHeader({
   onDropOnTab,
   onDeleteWorkspace,
   onRenameWorkspace,
+  onToggleFilters,
+  filtersOpen,
+  hasActiveFilter,
 }: BrowserHeaderProps) {
   const { preferences, updatePreferences } = usePreferences();
   const [isDropActive, setIsDropActive] = useState(false);
@@ -144,6 +155,9 @@ export default function BrowserHeader({
       setActiveWorkspaceId(next?.id ?? null);
     }
   };
+
+  // A rename chosen from a tab's menu keeps focus in the name box when the menu closes.
+  const renamingFromMenu = useRef(false);
 
   const handleStartRename = (workspaceId: string, currentName: string) => {
     setEditingTabId(workspaceId);
@@ -266,6 +280,10 @@ export default function BrowserHeader({
                       autoFocus
                     />
                   ) : (
+                    // A right-click or a long touch opens the tab's menu: its full name, Rename, Close
+                    // and Delete. Deleting is a choice made in the menu, never the touch itself.
+                    <ContextMenu>
+                    <ContextMenuTrigger asChild>
                     <button
                       type="button"
                       role="tab"
@@ -275,16 +293,39 @@ export default function BrowserHeader({
                       tabIndex={isActive || (!activeWorkspace && workspace === visibleWorkspaces[0]) ? 0 : -1}
                       onClick={() => handleTabClick(workspace.id)}
                       onDoubleClick={() => handleStartRename(workspace.id, workspace.name)}
-                      onContextMenu={(e) => {
-                        if (!onDeleteWorkspace) return;
-                        e.preventDefault();
-                        onDeleteWorkspace(workspace.id);
-                      }}
                       className={`h-10 w-full truncate pl-4 pr-10 rounded-sm border text-sm font-medium transition-none ${isActive ? 'bg-gradient-to-r from-purple-400/20 via-pink-400/20 to-blue-400/20 border-purple-300/40 text-purple-900' : 'bg-white/50 border-purple-200/30 text-gray-700 hover:bg-purple-50/30 hover:border-purple-300/40'}`}
-                      title={`${labels.get(workspace.id) ?? workspace.name} (double-click to rename${onDeleteWorkspace ? ', right-click to delete' : ''})`}
+                      title={`${labels.get(workspace.id) ?? workspace.name} (double-click to rename, right-click or touch and hold for more)`}
                     >
                       {labels.get(workspace.id) ?? workspace.name}
                     </button>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent
+                      className="w-56"
+                      onCloseAutoFocus={(e) => { if (renamingFromMenu.current) { renamingFromMenu.current = false; e.preventDefault(); } }}
+                    >
+                      <ContextMenuLabel className="break-words font-normal text-gray-600">
+                        {labels.get(workspace.id) ?? workspace.name}
+                      </ContextMenuLabel>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        onSelect={() => {
+                          renamingFromMenu.current = true;
+                          handleStartRename(workspace.id, workspace.name);
+                        }}
+                      >
+                        Rename
+                      </ContextMenuItem>
+                      <ContextMenuItem onSelect={() => handleCloseTab(workspace.id)}>Close tab</ContextMenuItem>
+                      {onDeleteWorkspace && (
+                        <>
+                          <ContextMenuSeparator />
+                          <ContextMenuItem className="text-red-700" onSelect={() => onDeleteWorkspace(workspace.id)}>
+                            Delete workspace…
+                          </ContextMenuItem>
+                        </>
+                      )}
+                    </ContextMenuContent>
+                    </ContextMenu>
                   )}
                   <button
                     type="button"
@@ -387,6 +428,21 @@ export default function BrowserHeader({
               />
             </>
           )}
+
+          {/* Opens the drawer that holds the state filters, Sort and View. */}
+          <button
+            type="button"
+            onClick={onToggleFilters}
+            className={`relative h-10 px-3 inline-flex items-center gap-1.5 rounded border text-sm font-medium hover:bg-accent ${filtersOpen ? 'border-purple-400 bg-purple-50' : 'border-gray-300'}`}
+            title={filtersOpen ? 'Hide filters, sort and view' : 'Filters, sort and view'}
+            aria-label="Filters"
+            aria-expanded={filtersOpen}
+            aria-controls="filter-bar"
+          >
+            <FiSliders size={16} />
+            <span className={compactActions ? 'hidden' : 'hidden sm:inline'}>Filters</span>
+            {hasActiveFilter && <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />}
+          </button>
 
           {/* Save current collection view as View */}
           {canSaveView && (

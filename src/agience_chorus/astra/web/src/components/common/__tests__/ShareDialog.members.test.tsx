@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,7 +66,7 @@ async function pressConfirm(name: string) {
 
 function renderDialog() {
   // The item open in the route is the one shared (review 14).
-  render(
+  return render(
     <MemoryRouter initialEntries={['/ws-1']}>
       <Routes>
         <Route path="/:artifactId" element={
@@ -98,6 +98,37 @@ describe('ShareDialog — who has access, and whether an invite went', () => {
     fireEvent.click(screen.getByText('Remove'));
     await waitFor(() => expect(deleteGrantMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'g-ann' })));
+  });
+
+  it('shows the last list at once on the next open, with no Loading, then the fresh one', async () => {
+    const view = renderDialog();
+    await waitFor(() => expect(screen.getByText('ann@example.invalid')).toBeTruthy());
+    view.unmount();
+
+    // The next read is slow and finds Ann gone; until it answers, the kept list shows.
+    let answer: (gs: unknown[]) => void = () => {};
+    listGrantsMock.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    renderDialog();
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.getByText('ann@example.invalid')).toBeTruthy();
+    expect(screen.getByText('bob@example.invalid')).toBeTruthy();
+    answer([ME, PENDING]);
+    await waitFor(() => expect(screen.queryByText('ann@example.invalid')).toBeNull());
+    expect(screen.getByText('bob@example.invalid')).toBeTruthy();
+  });
+
+  it('keeps no list for someone who may no longer manage access', async () => {
+    const view = renderDialog();
+    await waitFor(() => expect(screen.getByText('ann@example.invalid')).toBeTruthy());
+    view.unmount();
+    listGrantsMock.mockRejectedValueOnce(new Error('403'));
+    renderDialog();
+    await waitFor(() => expect(screen.queryByText('ann@example.invalid')).toBeNull());
+    cleanup();
+    listGrantsMock.mockReturnValueOnce(new Promise(() => {}));
+    renderDialog();
+    expect(screen.getByText('Loading…')).toBeTruthy();
+    expect(screen.queryByText('ann@example.invalid')).toBeNull();
   });
 
   it('makes the invite at Origin for one address, which Origin mails, and shows no link', async () => {

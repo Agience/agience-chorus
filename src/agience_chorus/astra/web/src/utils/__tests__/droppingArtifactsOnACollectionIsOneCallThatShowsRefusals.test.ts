@@ -37,7 +37,7 @@ describe('dropping artifacts on a collection', () => {
 
     window.removeEventListener(MEMBERSHIP_CHANGED_EVENT, announced);
     expect(postMock).toHaveBeenCalledTimes(1);
-    expect(postMock).toHaveBeenCalledWith('/artifacts/memberships', { artifact_ids: ['a1', 'a2'], add: ['col-1'] });
+    expect(postMock).toHaveBeenCalledWith('/core/memberships', { artifact_ids: ['a1', 'a2'], add: ['col-1'] });
     expect(held).toBe(1);
     expect(toastMock.error).toHaveBeenCalledTimes(1);
     const [title, opts] = toastMock.error.mock.calls[0];

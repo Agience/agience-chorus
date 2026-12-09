@@ -18,6 +18,8 @@ type AgienceRuntimeConfig = {
   idpUri?: string;
   /** On the IdP: further service-provider origins it may return an access token to. */
   spOrigins?: string[];
+  /** Read and write artifacts through Mantle's `/core` instead of `/artifacts`. Off by default. */
+  core?: boolean;
 };
 
 interface Window {

@@ -37,8 +37,8 @@
       "description": "Merge caller-supplied metadata into an artifact's context.metadata field, then re-index so the fields become searchable. Deterministic merge; no model involved"
     },
     {
-      "name": "write_document",
-      "description": "Write a document's text and keep its authorship record: each span keeps whether it was typed, pasted (and from where) or written by an operator"
+      "name": "record_write",
+      "description": "Work out a document's authorship record for a write: each span keeps whether it was typed, pasted (and from where) or written by an operator"
     },
     {
       "name": "check_authorship_claim",

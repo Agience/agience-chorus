@@ -14,9 +14,9 @@ import SettingsModal from '../SettingsModal';
 describe('Settings', () => {
   it('renders into the document body, outside whatever holds it', () => {
     const { container } = render(<div className="z-20"><SettingsModal isOpen onClose={() => {}} /></div>);
-    const overlay = screen.getByText('Settings').closest('.fixed');
-    expect(overlay).not.toBeNull();
-    expect(container.contains(overlay)).toBe(false);
-    expect(overlay?.parentElement).toBe(document.body);
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(dialog.className).toContain('fixed');
+    expect(container.contains(dialog)).toBe(false);
+    expect(document.body.contains(dialog)).toBe(true);
   });
 });

@@ -47,6 +47,9 @@
   },
   "ui": {
     "label": "Backlog item",
+    "setup": {
+      "numbered_by": "application/vnd.agience.number-provider+json"
+    },
     "icon": "list-checks",
     "color": "#b45309",
     "badge_class": "bg-amber-100 text-amber-800",

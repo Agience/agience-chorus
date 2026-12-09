@@ -24,7 +24,7 @@ const ROOT_TYPE = {
 // The editor reads the root type from the registry, which the platform's feed fills at runtime.
 beforeEach(() => setRuntimeContentTypes([ROOT_TYPE]));
 
-/** As `GET /artifacts/store-keys` answers. */
+/** As `GET /core/store-keys` answers. */
 const STORE_OWNED = [
   'minted_by', 'minted', 'placement', 'addressing', 'screen', 'enriched', 'caller',
   'provenance', 'provenance_history', 'provenance_evidence', 'content_key',

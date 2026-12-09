@@ -30,7 +30,6 @@ Implemented (live):
 | Tool | Description |
 |---|---|
 | `complete_authorizer_bearer` | Complete a bearer-token-only authorization code exchange (no refresh token) |
-| `audit_access` | Query the access audit log for a resource |
 | `check_permissions` | Check what a person or API key can access |
 | `grant_access` | Grant access to a collection for a person or team |
 | `revoke_access` | Revoke access to a collection |

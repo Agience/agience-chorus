@@ -45,11 +45,6 @@
       "description": "The ids of the collections the key reaches.",
       "mutable": false
     },
-    "collection_titles": {
-      "type": "object",
-      "description": "The titles of the collections, as they were when the key was issued.",
-      "mutable": true
-    },
     "actions": {
       "type": "array",
       "items": {

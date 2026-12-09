@@ -9,8 +9,6 @@ vi.mock('../../../api/search', () => ({
   searchGlobal: (...a: unknown[]) => searchGlobalMock(...a),
   searchWorkspace: vi.fn(),
   searchCollection: vi.fn(),
-  getWorkspaceSuggestions: vi.fn(() => Promise.resolve({ tags: [], titles: [] })),
-  getCollectionSuggestions: vi.fn(() => Promise.resolve({ tags: [], titles: [] })),
 }));
 
 vi.mock('@/context/shortcuts/useShortcuts', () => ({
@@ -22,7 +20,7 @@ describe('AdvancedSearch Apply with no search text', () => {
   it('keeps the panel open and says the reason Mantle refused it', async () => {
     const reason = 'Add a word to search for: tag: narrows a search, it is not one.';
     searchGlobalMock.mockRejectedValue({ response: { status: 400, data: { detail: reason } } });
-    render(<AdvancedSearch scope="global" scopeId="" enableSuggestions={false} compact />);
+    render(<AdvancedSearch scope="global" scopeId="" compact />);
     fireEvent.click(screen.getByTitle('Advanced search filters'));
     fireEvent.change(screen.getByLabelText('Has tag'), { target: { value: 'beta-test' } });
     await act(async () => { fireEvent.click(screen.getByText('Apply filters')); });

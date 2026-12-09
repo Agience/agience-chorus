@@ -22,6 +22,10 @@
   .pick { display: flex; gap: 6px; align-items: center; }
   .picked { flex: 1; padding: 6px 8px; border: 1px dashed #d1d5db; border-radius: 6px; color: #374151; }
   button.small { padding: 4px 8px; font-size: 12px; }
+  .changes { border: 0; padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .changes legend { padding: 0; margin-bottom: 4px; font-size: 12px; color: #6b7280; }
+  .what { margin: 8px 0 0; color: #4b5563; }
+  .changes label { font-weight: 400; font-size: 13px; display: inline-flex; gap: 4px; align-items: center; }
 </style>
 </head>
 <body>
@@ -42,10 +46,21 @@
         <option value="every_minutes">Every N minutes</option>
         <option value="daily_at">Daily at</option>
         <option value="at">Once, at</option>
+        <option value="on">When something changes in a collection</option>
       </select>
       <input id="scheduleMinutes" type="number" min="1" step="1" placeholder="15" data-kind="every_minutes">
       <input id="scheduleTime" type="time" data-kind="daily_at">
       <input id="scheduleAt" type="datetime-local" data-kind="at">
+      <div data-kind="on">
+        <div class="pick"><span class="picked" data-pick-for="on_container">nothing chosen</span>
+          <button class="small" data-choose="on_container">Choose…</button></div>
+        <fieldset class="changes">
+          <legend>When an artifact in it is</legend>
+          <label><input type="checkbox" data-event="artifact.created"> added</label>
+          <label><input type="checkbox" data-event="artifact.updated"> changed</label>
+          <label><input type="checkbox" data-event="artifact.deleted"> removed</label>
+        </fieldset>
+      </div>
     </div>
     <div class="form-group">
       <label>Target</label>
@@ -73,6 +88,7 @@
       <button id="armBtn" class="primary" onclick="handleArm()">Arm</button>
       <button id="disarmBtn" class="hidden" onclick="handleDisarm()">Disarm</button>
     </div>
+    <p id="armWhat" class="what"></p>
   </div>
 
   <script type="module">
@@ -152,13 +168,15 @@
                 content_types: ['application/vnd.agience.transform+json', 'application/vnd.agience.operator+json'] },
       results_to: { label: 'Where each run is recorded' },
       inbox_to: { label: 'Where a failed run is raised' },
+      on_container: { label: 'The collection whose changes run it' },
     };
     let picks = {};
+    // A pick is held by id only. Its title is read on each open (`nameAll`), so a rename shows.
     function pickedFrom(t) {
-      const titles = t.titles || {};
-      const ids = { target: t.target && t.target.artifact_id, results_to: t.results_to, inbox_to: t.inbox_to };
+      const ids = { target: t.target && t.target.artifact_id, results_to: t.results_to, inbox_to: t.inbox_to,
+                    on_container: t.on && t.on.container_id };
       const out = {};
-      for (const [k, id] of Object.entries(ids)) if (id) out[k] = { id, title: titles[k] || id };
+      for (const [k, id] of Object.entries(ids)) if (id) out[k] = { id, title: id };
       return out;
     }
     function showPicks() {
@@ -166,18 +184,52 @@
         const p = picks[el.dataset.pickFor];
         el.textContent = p ? p.title : 'nothing chosen';
       });
+      showWhat();
     }
-    // A pick the timer holds no title for is named as the person sees it, read in their own session
-    // (`describe_items`), so a timer shows its target by title however it was made (BUG-009).
-    async function nameUntitled() {
-      const untitled = Object.values(picks).filter(p => p.title === p.id);
-      if (!untitled.length) return;
+
+    // What arming does, read from the form as it stands: what runs, how often, and until when.
+    function whenText() {
+      const kind = document.getElementById('scheduleKind').value;
+      if (kind === 'every_minutes') {
+        const n = parseInt(document.getElementById('scheduleMinutes').value, 10);
+        return n > 0 ? `every ${n === 1 ? 'minute' : n + ' minutes'}` : 'every N minutes, once you set N';
+      }
+      if (kind === 'daily_at') {
+        const t = document.getElementById('scheduleTime').value;
+        return t ? `every day at ${t}` : 'every day, at the time you set';
+      }
+      if (kind === 'at') {
+        const v = document.getElementById('scheduleAt').value;
+        return v ? `once, at ${new Date(v).toLocaleString()}` : 'once, at the time you set';
+      }
+      const where = picks.on_container ? `“${picks.on_container.title}”` : 'the collection you choose';
+      const words = { 'artifact.created': 'added', 'artifact.updated': 'changed', 'artifact.deleted': 'removed' };
+      const events = [...document.querySelectorAll('[data-event]')].flatMap(el => (el.checked ? [words[el.dataset.event]] : []));
+      const what = events.length ? events.join(events.length > 2 ? ', ' : ' or ').replace(/, ([^,]*)$/, ' or $1') : 'changed';
+      return `each time an artifact in ${where} is ${what}`;
+    }
+    function showWhat() {
+      const target = picks.target ? `“${picks.target.title}”` : 'the workflow or operator you choose';
+      const kind = document.getElementById('scheduleKind').value;
+      const until = kind === 'at' ? '' : ', until you disarm it';
+      document.getElementById('armWhat').textContent = armed()
+        ? `Runs ${target} ${whenText()}. Disarm stops it.`
+        : `Arm runs ${target} ${whenText()}${until}.`;
+    }
+    document.querySelectorAll('#scheduleKind, [data-kind], [data-kind] input')
+      .forEach(el => { el.addEventListener('input', showWhat); el.addEventListener('change', showWhat); });
+    // Every pick is named as the person sees it now, read in their own session (`describe_items`)
+    // each time the timer opens: the timer keeps no copy of a title, so a renamed target shows its
+    // new title.
+    async function nameAll() {
+      const held = Object.values(picks);
+      if (!held.length) return;
       try {
         const res = await sendRpc('tools/call', { name: 'describe_items',
-          arguments: { ids: [...new Set(untitled.map(p => p.id))] } });
+          arguments: { ids: [...new Set(held.map(p => p.id))] } });
         const text = (res && res.content && res.content[0] && res.content[0].text) || '{}';
         const items = JSON.parse(text).items || {};
-        for (const p of untitled) { const d = items[p.id]; if (d && d.title) p.title = d.title; }
+        for (const p of held) { const d = items[p.id]; if (d && d.title) p.title = d.title; }
         showPicks();
       } catch { /* a pick the person cannot read stays as its id */ }
     }
@@ -200,15 +252,18 @@
     function render() {
       const t = ctx.timer || {}, s = t.schedule || {}, st = ctx.timer_state || {};
       document.getElementById('title').textContent = ctx.title || 'Timer';
-      const kind = ['every_minutes', 'daily_at', 'at'].find(k => s[k] !== undefined) || 'every_minutes';
+      const kind = t.on && t.on.container_id ? 'on'
+        : ['every_minutes', 'daily_at', 'at'].find(k => s[k] !== undefined) || 'every_minutes';
       document.getElementById('scheduleKind').value = kind;
+      const events = (t.on && t.on.event_names) || ['artifact.created'];
+      document.querySelectorAll('[data-event]').forEach(el => { el.checked = events.includes(el.dataset.event); });
       document.getElementById('scheduleMinutes').value = s.every_minutes ?? '';
       document.getElementById('scheduleTime').value = utcToLocalTime(s.daily_at);
       document.getElementById('scheduleAt').value = atToPicker(s.at);
       showScheduleInput();
       picks = pickedFrom(t);
       showPicks();
-      nameUntitled();
+      nameAll();
       document.getElementById('operation').value = (t.target && t.target.operation) || 'invoke';
       document.getElementById('lastRun').textContent = localText(st.last_run);
       document.getElementById('lastStatus').textContent = !st.last_status ? '—'
@@ -219,6 +274,7 @@
       status.className = 'badge ' + (armed() ? 'armed' : 'off');
       document.getElementById('armBtn').classList.toggle('hidden', armed());
       document.getElementById('disarmBtn').classList.toggle('hidden', !armed());
+      showWhat();
     }
 
     function showError(msg) {
@@ -226,16 +282,27 @@
       el.textContent = msg; el.classList.toggle('hidden', !msg);
     }
 
+    // A timer runs on a schedule or on changes in a collection, never both: the form writes one and
+    // drops the other. A change trigger keeps any type or field filter the timer already holds.
     function readForm() {
       const kind = document.getElementById('scheduleKind').value;
-      const schedule = kind === 'every_minutes'
-        ? { every_minutes: parseInt(document.getElementById('scheduleMinutes').value, 10) }
-        : kind === 'daily_at'
-          ? { daily_at: localTimeToUtc(document.getElementById('scheduleTime').value) }
-          : { at: pickerToAt(document.getElementById('scheduleAt').value) };
+      const when = {};
+      if (kind === 'on') {
+        const events = [...document.querySelectorAll('[data-event]')].filter(el => el.checked)
+          .map(el => el.dataset.event);
+        when.on = { ...((ctx.timer && ctx.timer.on) || {}),
+                    container_id: (picks.on_container && picks.on_container.id) || '', event_names: events };
+      } else {
+        when.schedule = kind === 'every_minutes'
+          ? { every_minutes: parseInt(document.getElementById('scheduleMinutes').value, 10) }
+          : kind === 'daily_at'
+            ? { daily_at: localTimeToUtc(document.getElementById('scheduleTime').value) }
+            : { at: pickerToAt(document.getElementById('scheduleAt').value) };
+      }
+      const { schedule: _schedule, on: _on, ...rest } = ctx.timer || {};
       const timer = {
-        ...(ctx.timer || {}),
-        schedule,
+        ...rest,
+        ...when,
         target: { artifact_id: (picks.target && picks.target.id) || '',
                   operation: document.getElementById('operation').value.trim() || 'invoke',
                   body: (ctx.timer && ctx.timer.target && ctx.timer.target.body) || {} },
@@ -243,7 +310,7 @@
       for (const k of ['results_to', 'inbox_to']) {
         if (picks[k]) timer[k] = picks[k].id; else delete timer[k];
       }
-      timer.titles = Object.fromEntries(Object.entries(picks).map(([k, p]) => [k, p.title]));
+      delete timer.titles;
       return timer;
     }
 
@@ -266,6 +333,8 @@
       try {
         const timer = readForm();
         if (!timer.target.artifact_id) { showError('Choose the target first.'); return; }
+        if (timer.on && !timer.on.container_id) { showError('Choose the collection whose changes run it.'); return; }
+        if (timer.on && !timer.on.event_names.length) { showError('Choose at least one change: added, changed or removed.'); return; }
         await save({ ...ctx, timer });
         const res = await sendRpc('tools/call', { name: 'arm_timer', arguments: { timer_id: artifactId } });
         const grant = JSON.parse(res.content[0].text);

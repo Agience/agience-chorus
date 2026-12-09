@@ -592,27 +592,6 @@ async def _workflow_runs_to(client: httpx.AsyncClient, artifact_id: str, headers
     return runs_to
 
 
-async def _titles_of(client: httpx.AsyncClient, picked: dict, headers: dict, given: Optional[dict] = None) -> dict:
-    """The titles a timer's view shows for its picks (`timer.titles`), read as the person scheduling
-    it sees each artifact. `given` holds, by pick, a context the person's own session read: a sealed
-    title reaches Lumen only this way (`_given_ctx`). An artifact it cannot read is left out, and the
-    view shows its id."""
-    out = {}
-    given = given or {}
-    for key, artifact_id in picked.items():
-        try:
-            resp = await client.get(artifact_url(MANTLE_URI, artifact_id), headers=headers)
-        except httpx.HTTPError:
-            continue
-        if resp.status_code != 200:
-            continue
-        doc = resp.json()
-        name = _given_ctx(doc, given.get(key)).get("title") or doc.get("name") or doc.get("title")
-        if name:
-            out[key] = str(name)
-    return out
-
-
 async def _runs_container(client: httpx.AsyncClient, workflow_id: str, ctx: dict, workspace_id: str,
                           save: bool = True) -> str:
     """Where a workflow's Run cards go: its own Runs collection (`context.runs_to`), made on its first
@@ -1233,7 +1212,6 @@ async def schedule_action(
     inbox_to: Optional[str] = None,
     on_changes_in: Optional[str] = None,
     on_events: Optional[list] = None,
-    context: Optional[dict] = None,
 ) -> str:
     """
     Args:
@@ -1247,7 +1225,6 @@ async def schedule_action(
         title: The card's title.
         results_to: A container each run is recorded into.
         inbox_to: A container (usually the owner's Inbox) a failed run is raised into as an item.
-        context: The target's context as the person's session read it; its title names the target.
     """
     schedule = {k: v for k, v in (("every_minutes", every_minutes), ("daily_at", daily_at), ("at", at))
                 if v not in (None, "")}
@@ -1266,16 +1243,15 @@ async def schedule_action(
         # The timer records there too, unless told otherwise, so its key reaches it.
         if not results_to:
             results_to = await _workflow_runs_to(client, target_artifact_id, headers) or None
-        picked = {"target": target_artifact_id, "results_to": results_to, "inbox_to": inbox_to}
-        titles = await _titles_of(client, {k: v for k, v in picked.items() if v}, headers, {"target": context})
+        # The timer holds its picks by id; its view reads their titles in the person's session on
+        # each open, so a renamed target shows its new title.
         timer_ctx = {
             "title": title or "Timer",
             "content_type": _timers.TIMER_TYPE,
             "timer": {kind: when,
                       "target": {"artifact_id": target_artifact_id, "operation": operation, "body": body or {}},
                       **({"results_to": results_to} if results_to else {}),
-                      **({"inbox_to": inbox_to} if inbox_to else {}),
-                      **({"titles": titles} if titles else {})},
+                      **({"inbox_to": inbox_to} if inbox_to else {})},
         }
         resp = await client.post(f"{MANTLE_URI}/artifacts", headers=headers, json={
             "container_id": workspace_id, "content_type": _timers.TIMER_TYPE,

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -23,7 +23,23 @@ type HelpDialogProps = {
 
 export default function HelpDialog({ isOpen, onClose, defaultTab = 'start' }: HelpDialogProps) {
   const [tab, setTab] = useState<string>(defaultTab);
-  const { groups, openDialog: openShortcutDialog } = useShortcuts();
+  const { groups, openDialog: openShortcutDialog, isDialogOpen: shortcutsOpen } = useShortcuts();
+  // Help opens on its default tab each time, not on the tab it was closed on.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) setTab(defaultTab);
+  }
+  // The shortcuts panel is its own dialog over Help, so its close gives focus back to the button
+  // that opened it, inside Help, rather than to the page behind both.
+  const panelButton = useRef<HTMLButtonElement>(null);
+  const panelFromHelp = useRef(false);
+  useEffect(() => {
+    if (shortcutsOpen || !panelFromHelp.current) return;
+    panelFromHelp.current = false;
+    const t = setTimeout(() => panelButton.current?.focus(), 0);
+    return () => clearTimeout(t);
+  }, [shortcutsOpen]);
 
   const nounLower = PRODUCT_NOUN.singular.toLowerCase();
 
@@ -106,8 +122,9 @@ export default function HelpDialog({ isOpen, onClose, defaultTab = 'start' }: He
                   Press {shortcutHint} any time to open the full keyboard shortcuts panel.
                 </p>
                 <button
+                  ref={panelButton}
                   type="button"
-                  onClick={openShortcutDialog}
+                  onClick={() => { panelFromHelp.current = true; openShortcutDialog(); }}
                   className="text-sm font-medium text-primary hover:text-primary"
                 >
                   Open shortcuts panel

@@ -10,17 +10,21 @@ import { addSecret, rewriteSecret } from '../secrets'
 
 afterEach(() => vi.restoreAllMocks())
 
+/** The credential node /core answers a create with. */
+const made = (id: string) => ({ data: { id, content_type: 'application/vnd.agience.credential+json',
+  created_at: 1, updated_at: 2, context: {} } }) as never
+
 describe('a credential and its endpoints', () => {
   it('is written with the endpoints it names', async () => {
     const posted: unknown[] = []
     vi.spyOn(api, 'post').mockImplementation(async (_url: string, body?: unknown) => {
       posted.push(body)
-      return { data: { id: 'c-1' } } as never
+      return made('c-1')
     })
     vi.spyOn(api, 'get').mockResolvedValue({ data: { items: [], has_more: false } } as never)
     await addSecret({ type: 'llm_key', provider: 'openai', label: 'k', value: 'v',
                       allowed_endpoints: ['https://api.openai.com/v1'] })
-    const ctx = JSON.parse((posted[0] as { context: string }).context)
+    const ctx = (posted[0] as { context: { allowed_endpoints: string[] } }).context
     expect(ctx.allowed_endpoints).toEqual(['https://api.openai.com/v1'])
   })
 
@@ -35,7 +39,7 @@ describe('a credential and its endpoints', () => {
     const calls: string[] = []
     vi.spyOn(api, 'post').mockImplementation(async (url: string) => {
       calls.push(`post ${url}`)
-      return { data: { id: 'c-2' } } as never
+      return made('c-2')
     })
     vi.spyOn(api, 'delete').mockImplementation(async (url: string) => {
       calls.push(`delete ${url}`)
@@ -44,6 +48,6 @@ describe('a credential and its endpoints', () => {
     vi.spyOn(api, 'get').mockResolvedValue({ data: { items: [], has_more: false } } as never)
     await rewriteSecret('c-1', { type: 'llm_key', provider: 'openai', label: 'k', value: 'v',
                                  allowed_endpoints: ['https://api.openai.com/v1'] })
-    expect(calls).toEqual(['post /artifacts', 'delete /artifacts/c-1'])
+    expect(calls).toEqual(['post /core/nodes', 'delete /core/nodes/c-1'])
   })
 })

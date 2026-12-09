@@ -1,46 +1,34 @@
 // api/artifacts.ts
 //
-// Unified artifact and grant API — calls the /artifacts and /grants endpoints, which
-// apply uniformly across workspaces and collections rather than being scoped per container type.
-//
-// workspaces.ts and collections.ts call their own container-scoped routes; both sets of
-// endpoints operate on the same underlying artifacts and grants.
+// Artifacts are read and written through Mantle's /core (`api/core.ts`); grants, invokes and the
+// store's own keys go to their Mantle routes.
 
-import api, { get, getList, post, patch, del, isTimeout } from './api';
+import { get, post } from './api';
 import type { ArtifactResponse } from './types/artifact';
 import type { GrantResponse } from './types/grant';
 import type { SearchResponse } from './types/search';
 import type { InvokeResponse } from './types/invoke';
+import {
+  coreChildren, coreCreate, coreDelete, coreLink, coreLinks, corePlace, coreRead, coreSearch, coreTrash,
+  coreReadAtVersion, coreTrashList, coreUnlink, coreUnplace, coreUntrash, coreUpdate, coreUpdateAtVersion,
+} from './core';
+import type { RemoveResult } from '../utils/removal';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Artifact CRUD
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Make a new artifact from `body`: Crystal names it as its type declares when its writer named
- * it nowhere (it writes nothing), and Mantle makes it in the person's own session.
- *
- * Each call sends a fresh `create_key`. Mantle derives the artifact's id from the owner and that
- * key, so the same create sent again answers with the artifact it already made. When the page
- * stops waiting, or Mantle answers 409 because the same create is still being stored, the same
- * body is sent once more. A 409 on that second send after the page stopped waiting means the first
- * create is still being stored, so the timeout is thrown and the page says it is still being made;
- * any other error on the second send is thrown as it comes. */
+ * it nowhere (it writes nothing), and Mantle makes it in the person's own session (keyedCreate). */
 export async function namedCreate<T = ArtifactResponse>(body: Record<string, unknown>): Promise<T> {
   const named = await post<Record<string, unknown>>('/types/name', body);
-  const keyed = { ...named, create_key: crypto.randomUUID() };
-  try {
-    return await post<T>('/artifacts', keyed);
-  } catch (err) {
-    const status = (err as { response?: { status?: number } } | null)?.response?.status;
-    if (!isTimeout(err) && status !== 409) throw err;
-    try {
-      return await post<T>('/artifacts', keyed);
-    } catch (again) {
-      const againStatus = (again as { response?: { status?: number } } | null)?.response?.status;
-      if (isTimeout(err) && againStatus === 409) throw err;
-      throw again;
-    }
-  }
+  return keyedCreate<T>(body.before_id ? { ...named, before_id: body.before_id } : named);
+}
+
+/** Make a new artifact from `body` as it stands, with no naming call: for a body that must not
+ * leave for Crystal, such as a credential, whose content is its secret. */
+export async function keyedCreate<T = ArtifactResponse>(body: Record<string, unknown>): Promise<T> {
+  return (await coreCreate(body)) as unknown as T;
 }
 
 /** Create an artifact within a container (workspace or collection). */
@@ -54,12 +42,12 @@ export function createArtifact(
 
 /** The context keys Mantle owns. A client never writes them; an editor shows them read-only. */
 export function getStoreKeys(): Promise<{ keys: string[] }> {
-  return get(`/artifacts/store-keys`);
+  return get(`/core/store-keys`);
 }
 
 /** Get a single artifact by ID. */
 export function getArtifact(artifactId: string): Promise<ArtifactResponse> {
-  return get(`/artifacts/${artifactId}`);
+  return coreRead(artifactId);
 }
 
 /** Update an artifact (partial patch). */
@@ -67,7 +55,7 @@ export function updateArtifact<T = ArtifactResponse>(
   artifactId: string,
   updates: object,
 ): Promise<T> {
-  return patch<T>(`/artifacts/${artifactId}`, updates);
+  return coreUpdate(artifactId, updates as Record<string, unknown>) as Promise<T>;
 }
 
 /** An artifact as read, with the ETag of the version read. */
@@ -78,8 +66,7 @@ export interface ArtifactAtVersion<T = ArtifactResponse> {
 
 /** Read an artifact with the ETag of the version read, to send back as If-Match on a save. */
 export async function readArtifactVersion(artifactId: string): Promise<ArtifactAtVersion> {
-  const res = await api.get<ArtifactResponse>(`/artifacts/${artifactId}`);
-  return { artifact: res.data, etag: String(res.headers?.etag ?? '') };
+  return coreReadAtVersion(artifactId);
 }
 
 /** Mantle refused a save made at a version that is no longer the current one (412). */
@@ -88,6 +75,12 @@ export class ArtifactChangedError extends Error {
     super('The artifact changed since that version.');
     this.name = 'ArtifactChangedError';
   }
+}
+
+/** The current version a 412 from `/core` names, as an entity tag. */
+function currentOf(res: { data?: unknown }): string {
+  const current = (res.data as { detail?: { current?: unknown } } | undefined)?.detail?.current;
+  return typeof current === 'string' ? `"${current}"` : '';
 }
 
 /** Update an artifact only if it is still at `ifMatch`; resolves with the new version's ETag.
@@ -99,42 +92,41 @@ export async function updateArtifactAtVersion<T = ArtifactResponse>(
   ifMatch: string,
 ): Promise<ArtifactAtVersion<T>> {
   try {
-    const res = await api.patch<T>(`/artifacts/${artifactId}`, updates,
-      ifMatch ? { headers: { 'If-Match': ifMatch } } : undefined);
-    return { artifact: res.data, etag: String(res.headers?.etag ?? '') };
+    const at = await coreUpdateAtVersion(artifactId, updates as Record<string, unknown>, ifMatch);
+    return { artifact: at.artifact as unknown as T, etag: at.etag };
   } catch (err) {
-    const res = (err as { response?: { status?: number; headers?: Record<string, string> } }).response;
-    if (res?.status === 412) throw new ArtifactChangedError(String(res.headers?.etag ?? ''));
+    const res = (err as { response?: { status?: number; data?: unknown } }).response;
+    if (res?.status === 412) throw new ArtifactChangedError(currentOf(res));
     throw err;
   }
 }
 
 /** Delete an artifact for good. Delete as a person means it is {@link trashArtifact}. */
 export function deleteArtifact(artifactId: string): Promise<void> {
-  return del(`/artifacts/${artifactId}`);
+  return coreDelete(artifactId);
 }
 
 /** Move an artifact to the caller's Trash: archived, and deleted for good after 30 days. */
 export function trashArtifact(artifactId: string): Promise<ArtifactResponse> {
-  return post(`/artifacts/${artifactId}/trash`);
+  return coreTrash(artifactId);
 }
 
 /** Take an artifact out of Trash, back to the state it had: live, or archived if it was. */
 export function untrashArtifact(artifactId: string): Promise<ArtifactResponse> {
-  return post(`/artifacts/${artifactId}/untrash`);
+  return coreUntrash(artifactId);
 }
 
 /** The caller's Trash, most recently trashed first; each item carries `purge_after`. */
 export function listTrash(): Promise<ArtifactResponse[]> {
-  return getList(`/artifacts/trash`);
+  return coreTrashList();
 }
 
 /** Fetch child artifacts of a parent artifact. */
 export function getChildren(
   artifactId: string,
-  params?: { content_type?: string; workspace_id?: string },
+  _params?: { content_type?: string; workspace_id?: string },
 ): Promise<ArtifactResponse[]> {
-  return getList(`/artifacts/${artifactId}/children`, { params });
+  return coreChildren(artifactId);
 }
 
 /**
@@ -145,18 +137,14 @@ export function getChildren(
  */
 /**
  * Link an existing artifact into a container (workspace or collection). It links, it does not
- * copy. With `beforeId`, it lands just before that member; Mantle computes the order key.
+ * copy. With `beforeId`, it lands just before that member.
  */
 export function addToContainer(
   containerId: string,
   sourceArtifactId: string,
   beforeId?: string,
 ): Promise<ArtifactResponse> {
-  return post(`/artifacts`, {
-    container_id: containerId,
-    source_artifact_id: sourceArtifactId,
-    ...(beforeId ? { before_id: beforeId } : {}),
-  });
+  return corePlace(containerId, sourceArtifactId, beforeId);
 }
 
 export function addItemToContainer(
@@ -190,14 +178,9 @@ export function invokeWithContext(
  * asks for comes from here (BUG-051).
  */
 export async function listLinks(artifactId: string): Promise<Record<string, string>> {
-  const page = await get<{ items?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>(
-    `/artifacts/${encodeURIComponent(artifactId)}/children`, { params: { links: '*', limit: 1000 } });
-  const items = Array.isArray(page) ? page : (page?.items ?? []);
   const out: Record<string, string> = {};
-  for (const m of items) {
-    const rel = typeof m.relationship === 'string' ? m.relationship : '';
-    const id = String(m.root_id ?? m.id ?? '');
-    if (rel && id && !(rel in out)) out[rel] = id;
+  for (const l of await coreLinks(artifactId, 'out')) {
+    if (!(l.relationship in out)) out[l.relationship] = String(l.root_id ?? l.id ?? '');
   }
   return out;
 }
@@ -213,8 +196,7 @@ export function listArtifactLinks(
   artifactId: string,
   direction: 'in' | 'out' | 'both' = 'both',
 ): Promise<ArtifactLink[]> {
-  return getList<ArtifactLink>(`/artifacts/${encodeURIComponent(artifactId)}/links`,
-    { params: { direction, limit: 1000 } });
+  return coreLinks(artifactId, direction);
 }
 
 /** Link `targetId` from `artifactId` under the name `relationship` (`initialized_by`, say). */
@@ -223,7 +205,7 @@ export function linkArtifact(
   targetId: string,
   relationship: string,
 ): Promise<ArtifactResponse> {
-  return post(`/artifacts`, { container_id: artifactId, source_artifact_id: targetId, relationship });
+  return coreLink(artifactId, targetId, relationship);
 }
 
 /** Remove the artifact's links named `relationship`, and those under that name. */
@@ -231,7 +213,7 @@ export function removeArtifactLinks(
   artifactId: string,
   relationship: string,
 ): Promise<{ id: string; relationship: string; removed: number }> {
-  return del(`/artifacts/${encodeURIComponent(artifactId)}/links/${encodeURIComponent(relationship)}`);
+  return coreUnlink(artifactId, relationship);
 }
 
 export function invokeArtifact(
@@ -261,15 +243,12 @@ export function invokeArtifact(
  */
 export function searchArtifacts(
   queryText: string,
-  options?: {
+  _options?: {
     scope?: string[];
     contentTypes?: string[];
   },
 ): Promise<SearchResponse> {
-  return post(`/artifacts/recall`, {
-    query_text: queryText,
-    scope: options?.scope,
-  });
+  return coreSearch(queryText);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -288,4 +267,9 @@ export async function claimInvite(token: string): Promise<GrantResponse> {
 /** Accept a grant that requires explicit acceptance. */
 export function acceptGrant(grantId: string): Promise<GrantResponse> {
   return post(`/grants/${grantId}/accept`, {});
+}
+
+/** Take a member out of a container (both ids in the path, so the `DELETE` carries no body). */
+export function removeFromContainer(containerId: string, memberId: string): Promise<RemoveResult> {
+  return coreUnplace(containerId, memberId);
 }

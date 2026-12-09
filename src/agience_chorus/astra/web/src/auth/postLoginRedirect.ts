@@ -8,8 +8,12 @@
  * If a service provider was waiting on the sign-in page (`/login?redirect_uri=…&state=…`) when
  * the person left for Origin's sign-in, back to that page, which hands the new sign-in to it.
  *
+ * If a session ended (auth/sessionEnd), back to the page it ended on.
+ *
  * Otherwise: home.
  */
+import { popReturnPath } from './sessionEnd';
+
 const PENDING_INVITE_KEY = 'pending_invite_token';
 const PENDING_SP_LOGIN_KEY = 'pending_sp_login';
 
@@ -46,5 +50,5 @@ export function popPendingInviteTarget(): string | null {
  * Falls back to ``/`` (home) when no invite or service provider is waiting.
  */
 export function postLoginRedirectTarget(): string {
-  return popPendingInviteTarget() ?? popSpLogin() ?? '/';
+  return popPendingInviteTarget() ?? popSpLogin() ?? popReturnPath() ?? '/';
 }

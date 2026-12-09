@@ -7,39 +7,38 @@ vi.mock('../api', () => ({
     getList: vi.fn(),
     post: vi.fn(),
   },
+  get: vi.fn(),
   // `getList` is a NAMED export, not a member of the default — `mcp.ts` does
   // `import api, { getList } from './api'`. Mocking it under `default` leaves the
   // named import undefined, which fails the whole MODULE rather than one test.
   getList: vi.fn(),
 }));
 
-import api, { getList } from '../api';
-import { listWorkspaceMCPServers, readMCPResource, readUiResource, proxyToolCall } from '../mcp';
+import api, { get, getList } from '../api';
+import { listAllMCPServers, readMCPResource, readUiResource, proxyToolCall } from '../mcp';
 
 const mockList = getList as unknown as ReturnType<typeof vi.fn>;
+const mockGet = get as unknown as ReturnType<typeof vi.fn>;
 const mockPost = api.post as ReturnType<typeof vi.fn>;
 
 const SERVER_ARTIFACT = '123e4567-e89b-42d3-a456-426614174001';
 
-describe('api/mcp — listWorkspaceMCPServers', () => {
+describe('api/mcp — listAllMCPServers', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('lists the personas from Crystal and the mcp-server artifacts the user can see', async () => {
-    mockList.mockImplementation(async (url: string) => (url === '/personas'
-      ? [{ server: 'seraph', name: 'seraph', tools: [{ name: 'create_api_key' }], resources: [], status: 'ok' }]
-      : [{
-        id: SERVER_ARTIFACT,
-        name: 'Nexus',
-        content_type: 'application/vnd.agience.mcp-server+json',
-        context: JSON.stringify({ mcp_server: { name: 'Nexus' } }),
-      }]));
+    mockList.mockResolvedValue(
+      [{ server: 'seraph', name: 'seraph', tools: [{ name: 'create_api_key' }], resources: [], status: 'ok' }]);
+    mockGet.mockResolvedValue({ items: [{
+      id: SERVER_ARTIFACT, content_type: 'application/vnd.agience.mcp-server+json', created_at: 1, updated_at: 1,
+      context: { title: 'Nexus', mcp_server: { name: 'Nexus' } },
+    }] });
 
-    const result = await listWorkspaceMCPServers('ws-123');
+    const result = await listAllMCPServers();
 
     expect(mockList).toHaveBeenCalledWith('/personas');
-    expect(mockList).toHaveBeenCalledWith('/artifacts/visible', {
-      params: { content_type: 'application/vnd.agience.mcp-server+json' },
-    });
+    expect(mockGet).toHaveBeenCalledWith(
+      `/core/visible?content_type=${encodeURIComponent('application/vnd.agience.mcp-server+json')}&action=read`);
     expect(result.map((s) => s.server)).toEqual(['seraph', SERVER_ARTIFACT]);
     expect(result[0].tools[0].name).toBe('create_api_key');
     expect(result[1].name).toBe('Nexus');
@@ -50,13 +49,15 @@ describe('api/mcp — listWorkspaceMCPServers', () => {
       if (url === '/personas') return [{ server: 'lumen', name: 'lumen', tools: [], resources: [], status: 'ok' }];
       throw new Error('mantle down');
     });
-    const result = await listWorkspaceMCPServers('ws-1');
+    mockGet.mockRejectedValue(new Error('mantle down'));
+    const result = await listAllMCPServers();
     expect(result.map((s) => s.server)).toEqual(['lumen']);
   });
 
   it('propagates an error when both sources fail', async () => {
     mockList.mockRejectedValue(new Error('Unauthorized'));
-    await expect(listWorkspaceMCPServers('ws-1')).rejects.toThrow('Unauthorized');
+    mockGet.mockRejectedValue(new Error('Unauthorized'));
+    await expect(listAllMCPServers()).rejects.toThrow('Unauthorized');
   });
 });
 

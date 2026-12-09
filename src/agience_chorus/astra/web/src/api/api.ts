@@ -3,6 +3,7 @@ import axios from 'axios';
 import { getRuntimeConfig } from '../config/runtime';
 import { crystalAudience, narrowedFor } from '../auth/narrowed';
 import { mantleTokenFor } from '../auth/mantleToken';
+import { rememberSessionEnd, SESSION_ENDED } from '../auth/sessionEnd';
 
 // Base URLs. Origin owns identity; Mantle owns artifacts. A single axios
 // instance is kept, and the request interceptor below rewrites baseURL to
@@ -193,9 +194,16 @@ api.interceptors.response.use(
       if (!isAuthEndpoint) {
         originalRequest._retry = true;
         localStorage.removeItem('access_token');
+        // The page (the open artifact is in its path) and the refused edit are kept for the sign-in
+        // that follows (auth/sessionEnd), and the sign-in page says the session ended.
+        rememberSessionEnd(`${window.location.pathname}${window.location.search}`, {
+          method: String(originalRequest?.method || 'get'),
+          url,
+          data: originalRequest?.data,
+        });
         // The app's root, signed out, routes to the sign-in page in the app (`LoginProtected`).
         // A full load of `/login` reaches Origin's own page instead, where it is Origin's host.
-        window.location.href = '/';
+        window.location.href = `/?reason=${SESSION_ENDED}`;
       }
     }
     // On 402 (Payment Required), dispatch upgrade prompt event
@@ -234,7 +242,7 @@ export const LIST_MAX_PAGES = 40;
 /**
  * A LIST endpoint's rows, every page of them.
  *
- * `/artifacts/visible`, `/children`, `/batch` and `/access-log` return
+ * `/artifacts/visible`, `/children` and `/batch` return
  * `{ items, total, has_more }` since 2026-08-25 (P-6/P-7). The bare array is still accepted so a
  * browser pointed at an older node keeps working, and so does a mixed fleet mid-rollout.
  *

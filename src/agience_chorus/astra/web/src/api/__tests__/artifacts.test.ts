@@ -1,5 +1,5 @@
 ﻿// src/api/__tests__/artifacts.test.ts
-// Tests for api/artifacts.ts — unified artifact and grant API
+// Tests for api/artifacts.ts: artifacts through Mantle's /core, invokes and grants
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../api', () => ({
@@ -7,15 +7,15 @@ vi.mock('../api', () => ({
   get: vi.fn(),
   getList: vi.fn(),
   post: vi.fn(),
+  put: vi.fn(),
   patch: vi.fn(),
   del: vi.fn(),
   isTimeout: (err: { code?: string; response?: unknown } | null) =>
     !!err && !err.response && (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT'),
 }));
 
-import api, { get, getList, post, patch, del } from '../api';
+import { get, post, put, del } from '../api';
 import {
-  ArtifactChangedError,
   readArtifactVersion,
   updateArtifactAtVersion,
   createArtifact,
@@ -34,61 +34,34 @@ import {
 
 const mockGet = get as ReturnType<typeof vi.fn>;
 const mockPost = post as ReturnType<typeof vi.fn>;
-const mockPatch = patch as ReturnType<typeof vi.fn>;
+const mockPut = put as ReturnType<typeof vi.fn>;
 const mockDel = del as ReturnType<typeof vi.fn>;
-const mockGetList = getList as ReturnType<typeof vi.fn>;
+
+/** A node as /core answers it. */
+const node = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, content_type: 'text/markdown', created_at: 1, updated_at: 2,
+  context: { title: 'Hello' }, content: 'body text', ...extra,
+});
 
 describe('api/artifacts', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   describe('a save at a version', () => {
-    const axiosGet = api.get as unknown as ReturnType<typeof vi.fn>;
-    const axiosPatch = api.patch as unknown as ReturnType<typeof vi.fn>;
-
-    it('reads the artifact with the ETag of the version read', async () => {
-      axiosGet.mockResolvedValue({ data: { id: 'a1' }, headers: { etag: '"v1"' } });
-      await expect(readArtifactVersion('a1')).resolves.toEqual({ artifact: { id: 'a1' }, etag: '"v1"' });
-      expect(axiosGet).toHaveBeenCalledWith('/artifacts/a1');
+    it('reads the artifact from the core', async () => {
+      mockGet.mockResolvedValueOnce(node('a1'));
+      const read = await readArtifactVersion('a1');
+      expect(mockGet).toHaveBeenCalledWith('/core/nodes/a1');
+      expect(read.artifact).toMatchObject({ id: 'a1', content: 'body text' });
     });
 
-    it('sends the ETag it read as If-Match and answers the new one', async () => {
-      axiosPatch.mockResolvedValue({ data: { id: 'a1' }, headers: { etag: '"v2"' } });
+    it('writes the body to the core at the version it names and answers the node it wrote', async () => {
+      mockPut.mockResolvedValueOnce(node('a1', { content: 'x' }));
       const saved = await updateArtifactAtVersion('a1', { content: 'x' }, '"v1"');
-      expect(axiosPatch).toHaveBeenCalledWith('/artifacts/a1', { content: 'x' }, { headers: { 'If-Match': '"v1"' } });
-      expect(saved.etag).toBe('"v2"');
-    });
-
-    it('answers a stale version with the current ETag', async () => {
-      axiosPatch.mockRejectedValue({ response: { status: 412, headers: { etag: '"v3"' } } });
-      const refused = updateArtifactAtVersion('a1', { content: 'x' }, '"v1"');
-      await expect(refused).rejects.toBeInstanceOf(ArtifactChangedError);
-      await expect(refused).rejects.toMatchObject({ etag: '"v3"' });
-    });
-
-    it('two editors at one version: the first save lands, the second is refused and reads the newer one', async () => {
-      // One stored artifact, versioned the way Mantle versions it: a save at a stale If-Match is a 412.
-      const stored = { version: 1, content: 'base' };
-      const tag = () => `"v${stored.version}"`;
-      axiosGet.mockImplementation(async () => ({ data: { id: 'a1', content: stored.content }, headers: { etag: tag() } }));
-      axiosPatch.mockImplementation(async (_url: string, body: { content: string }, cfg: { headers: Record<string, string> }) => {
-        if (cfg.headers['If-Match'] !== tag()) throw { response: { status: 412, headers: { etag: tag() } } };
-        stored.version += 1;
-        stored.content = body.content;
-        return { data: { id: 'a1', content: stored.content }, headers: { etag: tag() } };
-      });
-
-      const first = await readArtifactVersion('a1');
-      const second = await readArtifactVersion('a1');
-      expect(second.etag).toBe(first.etag);
-
-      await expect(updateArtifactAtVersion('a1', { content: 'first' }, first.etag)).resolves.toMatchObject({ etag: '"v2"' });
-      await expect(updateArtifactAtVersion('a1', { content: 'second' }, second.etag)).rejects.toBeInstanceOf(ArtifactChangedError);
-      expect(stored.content).toBe('first');
-
-      const newer = await readArtifactVersion('a1');
-      expect(newer).toEqual({ artifact: { id: 'a1', content: 'first' }, etag: '"v2"' });
+      expect(mockPut).toHaveBeenCalledWith('/core/nodes/a1', { context: null, content: 'x' },
+        { headers: { 'If-Match': '"v1"' } });
+      expect(saved.artifact).toMatchObject({ id: 'a1', content: 'x' });
     });
   });
 
@@ -97,10 +70,9 @@ describe('api/artifacts', () => {
   // ─────────────────────────────────────────────────────────────────────────────
 
   describe('createArtifact', () => {
-    it('has Crystal name it, then POSTs what it named to /artifacts', async () => {
-      const artifact = { id: 'art-1', collection_id: 'ws-1', state: 'live' };
+    it('has Crystal name it, then makes what it named at /core/nodes', async () => {
       const named = { container_id: 'ws-1', context: '{"title":"Hello"}', content: 'body text', name: 'Hello' };
-      mockPost.mockResolvedValueOnce(named).mockResolvedValueOnce(artifact);
+      mockPost.mockResolvedValueOnce(named).mockResolvedValueOnce(node('art-1'));
 
       const result = await createArtifact('ws-1', '{"title":"Hello"}', 'body text');
 
@@ -109,165 +81,100 @@ describe('api/artifacts', () => {
         context: '{"title":"Hello"}',
         content: 'body text',
       });
-      expect(mockPost).toHaveBeenNthCalledWith(2, '/artifacts', { ...named, create_key: expect.any(String) });
-      expect(result).toEqual(artifact);
+      expect(mockPost).toHaveBeenNthCalledWith(2, '/core/nodes', {
+        parent: 'ws-1',
+        content_type: 'text/markdown',
+        context: { title: 'Hello' },
+        content: 'body text',
+      });
+      expect(result).toMatchObject({ id: 'art-1', root_id: 'art-1', name: 'Hello' });
     });
 
     it('omits content when not provided', async () => {
-      mockPost.mockResolvedValueOnce({ id: 'art-2' });
+      mockPost.mockResolvedValueOnce({ container_id: 'ws-1', context: '{}' }).mockResolvedValueOnce(node('art-2'));
 
       await createArtifact('ws-1', '{}');
 
       const [, body] = mockPost.mock.calls[0];
       expect(body.content).toBeUndefined();
-    });
-  });
-
-  describe('a create sent again', () => {
-    const named = { container_id: 'ws-1', context: '{}', name: 'Untitled' };
-    const artifact = { id: 'art-1', name: 'Untitled' };
-    const timedOut = () => Object.assign(new Error('timeout of 30000ms exceeded'), { code: 'ECONNABORTED' });
-    const conflict = () => Object.assign(new Error('Request failed with status code 409'), { response: { status: 409 } });
-    const creates = () => mockPost.mock.calls.filter(([url]) => url === '/artifacts');
-
-    it('the page stopped waiting: the same body goes again with the same create_key, and resolves with the artifact', async () => {
-      mockPost.mockResolvedValueOnce(named).mockRejectedValueOnce(timedOut()).mockResolvedValueOnce(artifact);
-
-      await expect(createArtifact('ws-1', '{}')).resolves.toEqual(artifact);
-
-      const [first, second] = creates();
-      expect(creates()).toHaveLength(2);
-      expect(first[1].create_key).toEqual(expect.any(String));
-      expect(second[1]).toEqual(first[1]);
-      expect(mockPost.mock.calls.filter(([url]) => url === '/types/name')).toHaveLength(1);
-    });
-
-    it('a 409 then a 200 resolves with the artifact', async () => {
-      mockPost.mockResolvedValueOnce(named).mockRejectedValueOnce(conflict()).mockResolvedValueOnce(artifact);
-
-      await expect(createArtifact('ws-1', '{}')).resolves.toEqual(artifact);
-
-      const [first, second] = creates();
-      expect(second[1].create_key).toBe(first[1].create_key);
-    });
-
-    it('a 409 after the page stopped waiting means the first create is still being stored: the timeout is thrown', async () => {
-      mockPost.mockResolvedValueOnce(named).mockRejectedValueOnce(timedOut()).mockRejectedValueOnce(conflict());
-
-      await expect(createArtifact('ws-1', '{}')).rejects.toMatchObject({ code: 'ECONNABORTED' });
-      expect(creates()).toHaveLength(2);
-    });
-
-    it('a 409 on both sends is a real conflict and is thrown', async () => {
-      mockPost.mockResolvedValueOnce(named).mockRejectedValueOnce(conflict()).mockRejectedValueOnce(conflict());
-
-      await expect(createArtifact('ws-1', '{}')).rejects.toMatchObject({ response: { status: 409 } });
-      expect(creates()).toHaveLength(2);
-    });
-
-    it('an error Mantle answered with is thrown at once, not sent again', async () => {
-      mockPost.mockResolvedValueOnce(named)
-        .mockRejectedValueOnce(Object.assign(new Error('forbidden'), { response: { status: 403 } }));
-
-      await expect(createArtifact('ws-1', '{}')).rejects.toMatchObject({ response: { status: 403 } });
-      expect(creates()).toHaveLength(1);
-    });
-
-    it('two separate creates send different keys', async () => {
-      mockPost.mockResolvedValueOnce(named).mockResolvedValueOnce(artifact)
-        .mockResolvedValueOnce(named).mockResolvedValueOnce(artifact);
-
-      await createArtifact('ws-1', '{}');
-      await createArtifact('ws-1', '{}');
-
-      const [first, second] = creates();
-      expect(first[1].create_key).not.toBe(second[1].create_key);
+      expect(mockPost.mock.calls[1][1].content).toBeNull();
     });
   });
 
   describe('getArtifact', () => {
-    it('GETs /artifacts/{id}', async () => {
-      const artifact = { id: 'art-1', state: 'live' };
-      mockGet.mockResolvedValueOnce(artifact);
+    it('reads /core/nodes/{id} as an artifact', async () => {
+      mockGet.mockResolvedValueOnce(node('art-1'));
 
       const result = await getArtifact('art-1');
 
-      expect(mockGet).toHaveBeenCalledWith('/artifacts/art-1');
-      expect(result).toEqual(artifact);
+      expect(mockGet).toHaveBeenCalledWith('/core/nodes/art-1');
+      expect(result).toMatchObject({ id: 'art-1', name: 'Hello', content: 'body text', state: 'live' });
     });
   });
 
   describe('updateArtifact', () => {
-    it('PATCHes /artifacts/{id} with the updates payload', async () => {
-      const updated = { id: 'art-1', state: 'live' };
-      mockPatch.mockResolvedValueOnce(updated);
+    it('PUTs the new context to /core/nodes/{id}', async () => {
+      mockPut.mockResolvedValueOnce(node('art-1', { context: { title: 'New' } }));
 
       const result = await updateArtifact('art-1', { context: '{"title":"New"}' });
 
-      expect(mockPatch).toHaveBeenCalledWith('/artifacts/art-1', {
-        context: '{"title":"New"}',
-      });
-      expect(result).toEqual(updated);
+      expect(mockPut).toHaveBeenCalledWith('/core/nodes/art-1', { context: { title: 'New' }, content: null });
+      expect(result).toMatchObject({ id: 'art-1', name: 'New' });
     });
   });
 
   describe('deleteArtifact', () => {
-    it('DELETEs /artifacts/{id}', async () => {
+    it('DELETEs /core/nodes/{id}', async () => {
       mockDel.mockResolvedValueOnce(undefined);
 
       await deleteArtifact('art-1');
 
-      expect(mockDel).toHaveBeenCalledWith('/artifacts/art-1');
+      expect(mockDel).toHaveBeenCalledWith('/core/nodes/art-1');
     });
   });
 
   describe('Trash', () => {
-    it('trashArtifact POSTs /artifacts/{id}/trash', async () => {
-      mockPost.mockResolvedValueOnce({ id: 'art-1', state: 'archived' });
-      await trashArtifact('art-1');
-      expect(mockPost).toHaveBeenCalledWith('/artifacts/art-1/trash');
+    it('trashArtifact POSTs /core/nodes/{id}/trash', async () => {
+      mockPost.mockResolvedValueOnce(node('art-1', { state: 'archived' }));
+      const trashed = await trashArtifact('art-1');
+      expect(mockPost).toHaveBeenCalledWith('/core/nodes/art-1/trash');
+      expect(trashed.state).toBe('archived');
     });
 
-    it('listTrash reads /artifacts/trash as a list', async () => {
-      mockGetList.mockResolvedValueOnce([{ id: 'art-1', purge_after: '2026-11-13T00:00:00Z' }]);
+    it('listTrash reads /core/trash', async () => {
+      mockGet.mockResolvedValueOnce({ items: [node('art-1', { state: 'archived' })] });
       const items = await listTrash();
-      expect(mockGetList).toHaveBeenCalledWith('/artifacts/trash');
-      expect(items[0].purge_after).toBe('2026-11-13T00:00:00Z');
+      expect(mockGet).toHaveBeenCalledWith('/core/trash');
+      expect(items.map((a) => a.id)).toEqual(['art-1']);
     });
   });
 
   describe('addToContainer', () => {
-    it('POSTs /artifacts with container_id and source_artifact_id', async () => {
-      mockPost.mockResolvedValueOnce({ id: 'v2', root_id: 'r1' });
-      const res = await addToContainer('c1', 'v1');
-      expect(mockPost).toHaveBeenCalledWith('/artifacts', { container_id: 'c1', source_artifact_id: 'v1' });
-      expect(res.id).toBe('v2');
-    });
-
-    it('sends before_id when given', async () => {
-      mockPost.mockResolvedValueOnce({ id: 'v3' });
-      await addToContainer('ws-1', 'r1', 'm-2');
-      expect(mockPost).toHaveBeenCalledWith('/artifacts', { container_id: 'ws-1', source_artifact_id: 'r1', before_id: 'm-2' });
+    it('places the artifact in the container through /core/nodes/{container}/children', async () => {
+      mockPost.mockResolvedValueOnce(node('r1'));
+      const res = await addToContainer('c1', 'r1');
+      expect(mockPost).toHaveBeenCalledWith('/core/nodes/c1/children', { node: 'r1' });
+      expect(res.id).toBe('r1');
     });
   });
 
   describe('addItemToContainer', () => {
-    it('is named at Crystal, then made at /artifacts — same shape as createArtifact', async () => {
+    it('is named at Crystal, then made at /core/nodes, the same as createArtifact', async () => {
       mockPost.mockResolvedValueOnce({ container_id: 'col-1', context: '{"title":"Imported"}', content: 'some content' })
-        .mockResolvedValueOnce({ id: 'art-3' });
+        .mockResolvedValueOnce(node('art-3'));
 
       await addItemToContainer('col-1', '{"title":"Imported"}', 'some content');
 
-      expect(mockPost).toHaveBeenCalledWith('/artifacts', {
-        container_id: 'col-1',
-        context: '{"title":"Imported"}',
+      expect(mockPost).toHaveBeenCalledWith('/core/nodes', {
+        parent: 'col-1',
+        content_type: 'text/markdown',
+        context: { title: 'Imported' },
         content: 'some content',
-        create_key: expect.any(String),
       });
     });
 
     it('omits content when not provided', async () => {
-      mockPost.mockResolvedValueOnce({ id: 'art-4' });
+      mockPost.mockResolvedValueOnce({ container_id: 'col-1', context: '{}' }).mockResolvedValueOnce(node('art-4'));
 
       await addItemToContainer('col-1', '{}');
 
@@ -320,45 +227,14 @@ describe('api/artifacts', () => {
   // ─────────────────────────────────────────────────────────────────────────────
 
   describe('searchArtifacts', () => {
-    it('POSTs to /artifacts/recall with query_text', async () => {
-      const searchResult = { hits: [], total: 0 };
-      mockPost.mockResolvedValueOnce(searchResult);
+    it('asks /core/search with the query text and answers its nodes as hits', async () => {
+      mockGet.mockResolvedValueOnce({ items: [node('n1', { covers: 2 })] });
 
-      const result = await searchArtifacts('machine learning');
+      const result = await searchArtifacts('machine learning', { scope: ['ws-1'] });
 
-      expect(mockPost).toHaveBeenCalledWith('/artifacts/recall', {
-        query_text: 'machine learning',
-        scope: undefined,
-      });
-      expect(result).toEqual(searchResult);
-    });
-
-    it('forwards scope, and does NOT send contentTypes', async () => {
-      // `ArtifactRecallRequest` has no `content_types`; mantle's router names it among the fields
-      // it stopped reading. Sending it claimed a filter that was never applied — a caller narrowing
-      // by type got every type back, with no error to notice. Pinned so it cannot return.
-      mockPost.mockResolvedValueOnce({ hits: [], total: 0 });
-
-      await searchArtifacts('science', {
-        scope: ['ws-1', 'col-1'],
-        contentTypes: ['application/pdf'],
-      });
-
-      const [, body] = mockPost.mock.calls[0];
-      expect(body.scope).toEqual(['ws-1', 'col-1']);
-      expect(body.content_types).toBeUndefined();
-      expect(body.source_types).toBeUndefined();
-    });
-
-    it('handles partial options (only scope provided)', async () => {
-      mockPost.mockResolvedValueOnce({ hits: [], total: 0 });
-
-      await searchArtifacts('art', { scope: ['ws-2'] });
-
-      const [, body] = mockPost.mock.calls[0];
-      expect(body.scope).toEqual(['ws-2']);
-      expect(body.source_types).toBeUndefined();
-      expect(body.content_types).toBeUndefined();
+      expect(mockGet).toHaveBeenCalledWith('/core/search', { params: { q: 'machine learning' } });
+      expect(result.hits).toEqual([{ id: 'n1', root_id: 'n1', version_id: 'n1', score: 2 }]);
+      expect(result.total).toBe(1);
     });
   });
 

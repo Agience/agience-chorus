@@ -9,6 +9,7 @@ import { useShortcuts } from '../../context/shortcuts/useShortcuts';
 import { useDebouncedSave } from '../../hooks/useDebouncedSave';
 import { useArtifactContent } from '../../hooks/useArtifactContent';
 import { CollectionPicker } from '../modals/CollectionPicker';
+import { assignPicker } from '../common/assignToCollections';
 import { CollectionChip } from '../common/CollectionChip';
 import { ContentRenderer } from './ContentRenderer';
 import { EditorFactory } from './editors';
@@ -389,7 +390,8 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
             <button
               onClick={onClose}
               className="p-1 hover:bg-gray-100 rounded transition-colors"
-              aria-label="Close"
+              aria-label={`Close ${title}`}
+              title={`Close ${title}`}
             >
               <span className="text-xl leading-none text-gray-500">×</span>
             </button>
@@ -670,7 +672,7 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
         onSelect={handleSelectCollections}
         selectedCollectionIds={committedCollectionIds}
         multiple={true}
-        title="Move to Collection"
+        {...assignPicker(1)}
       />
     </>
   );

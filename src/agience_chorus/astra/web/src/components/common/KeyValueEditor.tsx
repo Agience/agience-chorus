@@ -227,7 +227,8 @@ function TagsInput({
         {tags.map((t) => (
           <span key={t} className="inline-flex items-center gap-1 text-xs bg-white border border-gray-300 rounded-full px-2 py-1">
             {t}
-            <button type="button" className="text-gray-500 hover:text-gray-800" onClick={() => remove(t)}>×</button>
+            <button type="button" className="text-gray-500 hover:text-gray-800" onClick={() => remove(t)}
+              aria-label={`Remove tag ${t}`}><span aria-hidden="true">×</span></button>
           </span>
         ))}
       </div>

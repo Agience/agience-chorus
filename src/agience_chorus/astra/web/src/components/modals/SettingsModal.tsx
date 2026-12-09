@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
-import { FiX, FiLoader, FiUser, FiKey, FiCreditCard, FiLink, FiMinusCircle } from 'react-icons/fi';
+import { FiLoader, FiUser, FiKey, FiCreditCard, FiLink, FiMinusCircle } from 'react-icons/fi';
 import { FcGoogle } from 'react-icons/fc';
 import { toast } from 'sonner';
 // This modal covers profile and billing settings.
 // BYOK provider keys and a model picker are omitted because the platform
 // does not expose model selection to the user.
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog';
 import McpSettingsFrame from '../settings/McpSettingsFrame';
 import { get } from '../../api/api';
 import { useAuth } from '../../hooks/useAuth';
@@ -45,31 +45,20 @@ export default function SettingsModal({ isOpen, onClose, initialSection }: Setti
       setActiveSection(initialSection);
     }
   }, [initialSection]);
-  if (!isOpen) return null;
-
-  // Rendered into <body>, as the app's other dialogs are: the header that holds this modal is its own
-  // stacking context (z-20), so inside it z-50 sat beneath the artifact windows' layer (z-40).
-  // 2026-10-29, measured on staging: an open artifact window covered Settings.
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl mx-4 h-[80vh] overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 flex-shrink-0">
-          <h2 className="text-xl font-semibold text-gray-900">Settings</h2>
-          <button
-            onClick={onClose}
-            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-            title="Close"
-          >
-            <FiX className="w-5 h-5" />
-          </button>
+  // The app's shared Dialog: a dialog named Settings that holds focus while open, closes on Escape and
+  // returns focus to what opened it. It renders into <body>, above the artifact windows' layer (z-40).
+  // Below the sm breakpoint the sections sit in a row above the content, so the content keeps the width.
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="flex flex-col gap-0 p-0 w-[calc(100%-2rem)] max-w-4xl h-[80vh] overflow-hidden rounded-lg">
+        <div className="flex items-center px-6 py-4 pr-12 border-b border-gray-200 flex-shrink-0">
+          <DialogTitle className="text-xl font-semibold text-gray-900">Settings</DialogTitle>
+          <DialogDescription className="sr-only">Your profile and billing.</DialogDescription>
         </div>
 
-        {/* Content: Sidebar + Panel with fixed sizing */}
-        <div className="flex-1 flex overflow-hidden min-h-0">
-          {/* Sidebar - Fixed Width */}
-          <div className="w-56 border-r border-gray-200 bg-gray-50 overflow-y-auto flex-shrink-0">
-            <nav className="p-3 space-y-1">
+        <div className="flex-1 flex flex-col sm:flex-row overflow-hidden min-h-0">
+          <div className="sm:w-56 border-b sm:border-b-0 sm:border-r border-gray-200 bg-gray-50 overflow-x-auto sm:overflow-y-auto flex-shrink-0">
+            <nav aria-label="Settings sections" className="p-3 flex sm:flex-col gap-1">
               {SETTINGS_SECTIONS.map((section) => {
                 const Icon = section.icon;
                 const isActive = activeSection === section.id;
@@ -77,7 +66,8 @@ export default function SettingsModal({ isOpen, onClose, initialSection }: Setti
                   <button
                     key={section.id}
                     onClick={() => setActiveSection(section.id)}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`sm:w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
                       isActive
                         ? 'bg-primary/15 text-primary'
                         : 'text-gray-700 hover:bg-gray-100'
@@ -91,9 +81,8 @@ export default function SettingsModal({ isOpen, onClose, initialSection }: Setti
             </nav>
           </div>
 
-          {/* Content Panel - Fixed size, scrollable content */}
-          <div className="flex-1 flex flex-col overflow-hidden">
-            <div className="flex-1 overflow-y-auto p-6">
+          <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
               {activeSection === 'profile' && <ProfileSettings />}
               {activeSection === 'billing' && (
                 <McpSettingsFrame
@@ -104,9 +93,8 @@ export default function SettingsModal({ isOpen, onClose, initialSection }: Setti
             </div>
           </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+      </DialogContent>
+    </Dialog>
   );
 }
 

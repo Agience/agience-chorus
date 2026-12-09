@@ -40,7 +40,7 @@ export interface GrantUpdate {
   state?: string;
   name?: string;
   notes?: string;
-  expires_at?: string;
+  expires_at?: string | null;
   can_create?: boolean;
   can_read?: boolean;
   can_update?: boolean;

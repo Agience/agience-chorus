@@ -18,7 +18,8 @@ export interface WorkspaceResponse {
   allowed_actions?: string[];
   /** Mantle marks the listed workspace that is the caller's Inbox. */
   inbox?: boolean;
-  /** Where another listed workspace shares this name: how much of `created_time` tells them apart. */
+  /** Where another listed workspace shares this name: how much of `created_time` tells them apart.
+   *  A label never shows seconds, whatever this says. */
   label_at?: 'day' | 'minute' | 'second';
   /** Where even that matches: its place, from 2, in the order they were made. */
   label_n?: number;

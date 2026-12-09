@@ -1,5 +1,6 @@
 // api/mcp.ts
 import api, { getList } from './api';
+import { listVisibleOfTypes } from './collections';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -127,9 +128,7 @@ function _artifactToServerInfo(artifact: Record<string, unknown>): MCPServerInfo
 export async function listAllMCPServers(): Promise<MCPServerInfo[]> {
   const [personas, artifacts] = await Promise.allSettled([
     getList<MCPServerInfo>('/personas'),
-    getList<Record<string, unknown>>('/artifacts/visible', {
-      params: { content_type: _MCP_SERVER_CONTENT_TYPE },
-    }),
+    (async () => listVisibleOfTypes([_MCP_SERVER_CONTENT_TYPE]) as unknown as Promise<Record<string, unknown>[]>)(),
   ]);
   if (personas.status === 'rejected' && artifacts.status === 'rejected') {
     throw personas.reason;
@@ -138,14 +137,6 @@ export async function listAllMCPServers(): Promise<MCPServerInfo[]> {
     ...(personas.status === 'fulfilled' ? personas.value : []),
     ...(artifacts.status === 'fulfilled' ? artifacts.value.map(_artifactToServerInfo) : []),
   ];
-}
-
-/**
- * MCP servers available to the current user. The workspace is accepted for interface
- * compatibility; access is decided by the token on each source, not by the workspace.
- */
-export async function listWorkspaceMCPServers(_workspaceId: string): Promise<MCPServerInfo[]> {
-  return listAllMCPServers();
 }
 
 /**

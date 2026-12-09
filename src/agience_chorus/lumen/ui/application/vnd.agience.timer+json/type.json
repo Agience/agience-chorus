@@ -4,7 +4,7 @@
   "inherits": [
     "application/json"
   ],
-  "description": "Timer — runs an artifact's operation on a schedule (every N minutes, daily at a time, or once). It acts on a key its owner issues when they arm it, over the timer's workspace, and stops when the key is revoked or the timer is disarmed. Lumen fires it.",
+  "description": "Timer — runs an artifact's operation on a schedule (every N minutes, daily at a time, or once) or once for each change in a collection. It acts on a job grant its owner approves at Origin when they arm it, over what the timer reaches, and stops when the grant is stopped or the timer is disarmed. Lumen fires it.",
   "ui": {
     "label": "Timer",
     "icon": "clock",
@@ -59,6 +59,43 @@
               "description": "Stored as an ISO 8601 instant; shown and picked in local time.",
               "display": "local",
               "editor": "datetime"
+            }
+          }
+        },
+        "on": {
+          "type": "object",
+          "label": "When something changes in a collection",
+          "description": "In place of a schedule: the timer runs once for each change of these kinds in the collection.",
+          "properties": {
+            "container_id": {
+              "type": "string",
+              "label": "Collection",
+              "editor": "link",
+              "description": "The collection whose changes run the timer."
+            },
+            "event_names": {
+              "type": "array",
+              "label": "When an artifact in it is",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "artifact.created",
+                  "artifact.updated",
+                  "artifact.deleted"
+                ]
+              },
+              "description": "artifact.created (added), artifact.updated (changed), artifact.deleted (removed); added when none are named."
+            },
+            "content_types": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Optional: only artifacts of these types."
+            },
+            "where": {
+              "type": "object",
+              "description": "Optional: each field and the value, or values, the changed artifact must hold."
             }
           }
         },

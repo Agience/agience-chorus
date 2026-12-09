@@ -15,6 +15,7 @@ import { get } from '../api/api'
 import { originSignInUrl } from '../auth/originSignIn'
 import AuthLayout from '../components/layout/AuthLayout'
 import { postLoginRedirectTarget, rememberSpLogin } from '../auth/postLoginRedirect'
+import { reasonSaid } from '../auth/sessionEnd'
 import { getRuntimeConfig } from '../config/runtime'
 import { issueSpState } from '@/display-state/spState'
 import { isAllowedSpRedirect, tokenForSp } from '../auth/spRedirect'
@@ -235,6 +236,11 @@ const Login: React.FC = () => {
       <h1 className="text-center text-lg font-medium text-gray-800 mb-6">
         Welcome, let’s get you signed in
       </h1>
+
+      {/* Why the person is here: a session that ended, or a sign-out */}
+      {reasonSaid(location.search) && (
+        <p className="mb-4 text-center text-sm text-gray-700" role="status">{reasonSaid(location.search)}</p>
+      )}
 
       {/* Error */}
       {error && (

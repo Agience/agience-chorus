@@ -96,4 +96,20 @@ describe('FloatingCardWindow', () => {
     expect(await screen.findByTestId('generic-viewer')).toHaveTextContent('state-edit');
     expect(viewerSpy).toHaveBeenCalled();
   });
+
+  it('opens within the screen on a phone, 390 wide (B-5793)', async () => {
+    const was = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    try {
+      const { container } = render(<FloatingCardWindow artifactId="artifact-1" zIndex={10} onClose={() => {}} />);
+      await screen.findByTestId('generic-viewer');
+      const win = container.querySelector('[data-floating-window]') as HTMLElement;
+      const x = Number(/translate\((-?[\d.]+)px/.exec(win.style.transform)![1]);
+      const w = parseFloat(win.style.width);
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + w).toBeLessThanOrEqual(390);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: was });
+    }
+  });
 });

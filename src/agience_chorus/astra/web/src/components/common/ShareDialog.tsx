@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useId } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -9,12 +9,14 @@ import {
 import { toast } from 'sonner';
 import { actionsOf, describeGrantee, describeItem, describeParent, previewAtOrigin, resendInviteAtOrigin, type OriginPreview } from '@/api/authority';
 import { getArtifact } from '@/api/artifacts';
-import { createGrant, listRoles, roleHint, roleNamed, shownRole, type Role } from '@/api/collections';
+import { createGrant, listRoles, roleChange, roleHint, roleNamed, shownRole, type Role } from '@/api/collections';
 import { safeParseArtifactContext } from '@/utils/artifactContext';
-import { deleteGrant, listGrants, markMembers, type Member } from '@/api/collections';
+import { deleteGrant, listGrants, markMembers, updateGrant, type Member } from '@/api/collections';
+import type { GrantUpdate } from '@/api/types/grant';
 import type { GrantResponse } from '@/api/types/grant';
-import { errorDetailOf, inviteRefusal, sentOn } from './shareText';
+import { errorDetailOf, expiryDay, expiryOf, hasExpired, inviteRefusal, sentOn } from './shareText';
 import { useAuth } from '@/hooks/useAuth';
+import { forgetKeptMembers, keepMembers, keptMembersFor } from './keptMembers';
 
 interface ShareDialogProps {
   open: boolean;
@@ -47,6 +49,8 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
   // preview digest of exactly this id (review 14's intent, "what you confirm is what you share"),
   // which replaces the old check that the page's route named it.
   const workspaceId = resourceId || legacyId || '';
+  // The visible labels name their boxes for a screen reader.
+  const emailId = useId(), linkId = useId();
   const [item, setItem] = useState<SharedItem | 'loading' | 'missing'>('loading');
   const [parentNames, setParentNames] = useState<Record<string, string>>({});
   const workspaceName = typeof item === 'object' ? item.title : undefined;
@@ -72,7 +76,11 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
   const routeId = workspaceId;
   const [grants, setGrants] = useState<Member[] | 'loading' | 'hidden' | 'unread'>('loading');
   const [busy, setBusy] = useState<string | null>(null);
+  // The member row whose role is being chosen; the role shows as text otherwise.
+  const [choosingRole, setChoosingRole] = useState<string | null>(null);
   const { user } = useAuth();
+  // Origin's preview names the reader as You, and an item they made as made by you.
+  const reader = { id: user?.id, name: user?.name };
 
   useEffect(() => {
     if (!open) return;
@@ -91,16 +99,18 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
 
   const handleCopyLink = useCallback(() => copy(deepLink), [deepLink]);
 
-  // Who has access is shown to whoever may manage it; anyone else is not offered the list.
+  // Who has access is shown to whoever may manage it; anyone else is not offered the list. Each
+  // read is kept, so the next open shows it at once while the list is read again.
+  const viewerId = String(user?.id ?? '');
   const loadGrants = useCallback(() => {
     let cancelled = false;
     listGrants(workspaceId)
       .then((items) => markMembers(workspaceId, items).then(
-        (marked) => { if (!cancelled) setGrants(marked); },
-        () => { if (!cancelled) setGrants('unread'); }),
-      () => { if (!cancelled) setGrants('hidden'); });
+        (marked) => { keepMembers(viewerId, workspaceId, marked); if (!cancelled) setGrants(marked); },
+        () => { if (!cancelled) setGrants((g) => (Array.isArray(g) ? g : 'unread')); }),
+      () => { forgetKeptMembers(viewerId, workspaceId); if (!cancelled) setGrants('hidden'); });
     return () => { cancelled = true; };
-  }, [workspaceId]);
+  }, [workspaceId, viewerId]);
 
   // The dialog names the item from the store, by its id, when it opens (FR-030). A caller cannot put a
   // name in front of a different id; an id the store does not give this person is refused.
@@ -153,14 +163,28 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
     setPendingTo(null);
     setRouteMismatch(false);
     setPreview(null);
-    setGrants('loading');
+    setGrants(keptMembersFor(viewerId, workspaceId) ?? 'loading');
     return loadGrants();
-  }, [open, loadGrants]);
+  }, [open, loadGrants, viewerId, workspaceId]);
 
   const handleRevoke = useCallback(async (grant: GrantResponse, what: string) => {
     setBusy(grant.id);
     try {
       await deleteGrant(grant);
+      toast.success(what);
+      loadGrants();
+    } catch (err: unknown) {
+      toast.error(errorDetailOf(err, 'Could not change access'));
+    } finally {
+      setBusy(null);
+    }
+  }, [loadGrants]);
+
+  // A member's role or expiry, changed at Mantle on the person's proof, then the list read again.
+  const handleChange = useCallback(async (grant: GrantResponse, updates: GrantUpdate, what: string) => {
+    setBusy(grant.id);
+    try {
+      await updateGrant(grant, updates);
       toast.success(what);
       loadGrants();
     } catch (err: unknown) {
@@ -300,9 +324,10 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
 
         <div className="space-y-4 py-2">
           <div className="space-y-3">
-            <label className="text-sm font-medium text-gray-700">Invite by email</label>
+            <label htmlFor={emailId} className="text-sm font-medium text-gray-700">Invite by email</label>
             <div className="flex gap-2">
               <input
+                id={emailId}
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -312,20 +337,28 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
                 onKeyDown={(e) => e.key === 'Enter' && handleInvite()}
               />
               <select
+                aria-label="Role"
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
                 disabled={mayNotShare || !roles.length}
                 className="w-32 shrink-0 px-2 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900"
               >
                 {roles.map((r) => (
-                  <option key={r.name} value={r.name} title={r.actions.join(', ')}>{shownRole(r.name)}</option>
+                  <option key={r.name} value={r.name} title={roleHint(r.actions)}>{shownRole(r.name)}</option>
                 ))}
               </select>
             </div>
-            {role && (
-              <p className="text-xs text-gray-500" data-testid="share-role-hint">
-                {shownRole(role)}: {roleHint(roles.find((r) => r.name === role)?.actions ?? [])}
-              </p>
+            {/* Every role offered, each with its one-line meaning; the chosen one stands out. */}
+            {roles.length > 0 && (
+              <ul className="space-y-0.5 text-xs" data-testid="share-role-hints">
+                {roles.map((r) => (
+                  <li key={r.name} aria-current={r.name === role ? 'true' : undefined}
+                      data-testid={r.name === role ? 'share-role-hint' : undefined}
+                      className={r.name === role ? 'text-gray-900' : 'text-gray-500'}>
+                    {shownRole(r.name)}: {roleHint(r.actions)}
+                  </li>
+                ))}
+              </ul>
             )}
             {inviteError && (
               <p role="alert" data-testid="share-invite-error"
@@ -359,16 +392,21 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
                 </p>
                 {preview ? (
                   <div data-testid="invite-preview" className="space-y-1">
-                    <p>Origin holds {describeItem(preview)}.</p>
+                    <p>Origin holds {describeItem(preview, typeof item === 'object' ? item.title : undefined, reader)}.</p>
                     {typeof item === 'object' && item.isContainer && (
                       <p data-testid="invite-scope">The access reaches everything inside it, which inherits it.</p>
                     )}
                     <p>Origin holds it {preview.parents.length
-                      ? <>inside {preview.parents.map((id) => describeParent(preview, id)).join(' \u2190 ')}</>
+                      ? <>inside {preview.parents.map((id) => describeParent(preview, id, parentNames[id], reader)).join(' \u2190 ')}</>
                       : <>as a top-level item</>}.</p>
                     <p>Already shared with: {preview.grantees.length
-                      ? preview.grantees.map((g) => describeGrantee(g)
-                          + ` (${g.effect === 'deny' ? 'denied ' : ''}${g.actions.join(', ')} on ${g.resource_id})`).join('; ')
+                      ? preview.grantees.map((g, i) => (
+                          // The role by name; its actions on hover.
+                          <span key={`${g.grantee_id}-${g.resource_id}`} title={g.actions.join(', ')} data-testid="preview-grantee">
+                            {i ? '; ' : ''}{describeGrantee(g, reader)} ({g.effect === 'deny' ? 'denied: ' : ''}
+                            {roleNamed(g.actions, roles) ?? 'Custom'}{g.resource_id === preview.resource_id ? ''
+                              : ` on ${describeParent(preview, g.resource_id, parentNames[g.resource_id], reader)}`})
+                          </span>))
                       : 'no one'}.</p>
                   </div>
                 ) : <p className="text-gray-400">Reading what Origin holds\u2026</p>}
@@ -414,14 +452,61 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
                     const who = pending
                       ? (g.target_entity || 'An invite sent by email')
                       : you ? 'You' : (g.name || `Someone (${String(g.grantee_id).slice(0, 8)})`);
+                    // A member other than the caller can be given another role or an expiry; an invite
+                    // is not changed (revoke it and send another), and the caller does not edit their own.
+                    const editable = !pending && !you;
+                    const roleLabel = roleOf(g, roles);
+                    const day = expiryDay(g);
+                    const expired = hasExpired(g);
                     return (
-                      <li key={g.id} className="flex items-center gap-2 px-3 py-2 text-xs">
-                        <div className="flex-1 min-w-0">
+                      <li key={g.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs"
+                          data-testid="share-member">
+                        <div className="flex-1 min-w-[8rem]">
                           <div className="truncate text-gray-800">{who}</div>
-                          <div className="text-gray-500">{roleOf(g, roles)}{declined(g) ? ' · invite declined'
+                          <div className="text-gray-500">{roleLabel}{declined(g) ? ' · invite declined'
                             : pending ? ' · invite not yet accepted' : ''}{pending && sentOn(g)
-                              ? ` · sent ${sentOn(g)}` : ''}</div>
+                              ? ` · sent ${sentOn(g)}` : ''}{!editable && day ? ` · until ${day}` : ''}{expired
+                              ? <span className="text-red-600" data-testid="share-expired"> · expired</span> : null}</div>
                         </div>
+                        {editable && choosingRole === g.id ? (
+                          <select aria-label={`Role for ${who}`} value={roleLabel} disabled={busy === g.id} autoFocus
+                            onBlur={() => setChoosingRole(null)}
+                            onChange={(e) => {
+                              setChoosingRole(null);
+                              const r = roles.find((x) => roleNamed(x.actions, roles) === e.target.value);
+                              if (!r || e.target.value === roleLabel) return;
+                              void handleChange(g, roleChange(r, roles), `${who} is now ${e.target.value}`);
+                            }}
+                            className="px-1 py-1 border border-gray-300 rounded bg-white disabled:opacity-50">
+                            {roleLabel === 'Custom' && <option value="Custom" disabled>Custom</option>}
+                            {roles.map((r) => {
+                              const name = roleNamed(r.actions, roles) ?? r.name;
+                              return <option key={r.name} value={name}>{name}</option>;
+                            })}
+                          </select>
+                        ) : editable && roles.length > 0 && (
+                          <button disabled={busy === g.id} aria-label={`Change the role of ${who}`}
+                            onClick={() => setChoosingRole(g.id)}
+                            className="px-2 py-1 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50">Change role</button>
+                        )}
+                        {editable && (
+                          <label className="flex items-center gap-1 text-gray-600">
+                            <span>Expires</span>
+                            <input type="date" aria-label={`Access for ${who} expires on`} value={day}
+                              disabled={busy === g.id}
+                              onChange={(e) => {
+                                const at = expiryOf(e.target.value);
+                                if (!at) return;
+                                void handleChange(g, { expires_at: at }, `${who}'s access ends on ${e.target.value}`);
+                              }}
+                              className="px-1 py-1 border border-gray-300 rounded disabled:opacity-50" />
+                          </label>
+                        )}
+                        {editable && day && (
+                          <button disabled={busy === g.id} aria-label={`Clear the expiry for ${who}`}
+                            onClick={() => { void handleChange(g, { expires_at: null }, `${who}'s access no longer expires`); }}
+                            className="px-2 py-1 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50">Clear</button>
+                        )}
                         {pending && !declined(g) && g.target_entity_type === 'email' && (
                           <button disabled={busy === g.id} onClick={() => { void handleResend(g); }}
                             className="px-2 py-1 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50">Resend</button>
@@ -451,10 +536,11 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-gray-700">Copy link</label>
-            <p className="text-xs text-gray-500">Anyone with the link can open this page. Only people you invite can see what is in it.</p>
+            <label htmlFor={linkId} className="text-sm font-medium text-gray-700">Copy link</label>
+            <p className="text-xs text-gray-500">Only people you invite can open this link. Anyone else who opens it is told it has not been shared with them and to ask you for an invitation.</p>
             <div className="flex gap-2">
               <input
+                id={linkId}
                 type="text"
                 value={deepLink}
                 readOnly

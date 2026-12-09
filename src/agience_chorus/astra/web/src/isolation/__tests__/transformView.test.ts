@@ -175,3 +175,54 @@ describe('the workflow view', () => {
     expect(hidden(two.doc, 'flowCard')).toBe(true);
   });
 });
+
+describe('the workflow view\'s step buttons (B-5793)', () => {
+  const TWO = { artifact_id: 'wf-2', context: { title: 'Two', run: { type: 'workflow', steps: [
+    { name: 'First', operator_id: OP, arguments: { question: 'a' } },
+    { name: 'Second', operator_id: OP, arguments: { question: 'b' } }] } } };
+  const TWO_CATALOG = { operators: [{ id: OP, group: 'mine', title: '', slug: 'answer' }],
+    steps: [{ operator_id: OP, operator: '' }, { operator_id: OP, operator: '' }], inbox_id: '' };
+
+  async function loaded() {
+    const v = openView();
+    const settle = async () => { for (let i = 0; i < 6; i++) await v.tick(); };
+    v.deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { content: [{ type: 'text', text: JSON.stringify(TWO) }] } });
+    await v.tick();
+    v.answer('workflow_catalog', TWO_CATALOG);
+    await v.tick();
+    v.answer('describe_operators', { operators: { [OP]: { title: 'Answer from my notes' } } });
+    await settle();
+    return { ...v, settle };
+  }
+  const button = (doc: Document, name: string) => doc.querySelector(`button[aria-label="${name}"]`) as HTMLButtonElement;
+
+  it('names each button for its step and disables the ends', async () => {
+    const { doc } = await loaded();
+    expect(button(doc, 'Move Step 1 up').disabled).toBe(true);
+    expect(button(doc, 'Move Step 1 down').disabled).toBe(false);
+    expect(button(doc, 'Move Step 2 up').disabled).toBe(false);
+    expect(button(doc, 'Move Step 2 down').disabled).toBe(true);
+    expect(button(doc, 'Remove Step 2')).toBeTruthy();
+    expect(doc.getElementById('status')!.getAttribute('aria-live')).toBe('polite');
+    expect(doc.getElementById('every')!.getAttribute('aria-label')).toBeTruthy();
+    expect(doc.getElementById('when')!.getAttribute('aria-label')).toBeTruthy();
+  });
+
+  it('says a move happened and keeps focus on the moved step', async () => {
+    const { doc, answer, settle } = await loaded();
+    button(doc, 'Move Step 1 down').focus();
+    button(doc, 'Move Step 1 down').click();
+    await settle();
+    answer('update_artifact', {});
+    await settle();
+    answer('workflow_catalog', TWO_CATALOG);
+    await settle();
+    answer('describe_operators', { operators: { [OP]: { title: 'Answer from my notes' } } });
+    await settle();
+    expect(doc.getElementById('status')!.textContent).toBe('Step moved to 2.');
+    expect(doc.getElementById('steps')!.textContent!.indexOf('Second')).toBeLessThan(
+      doc.getElementById('steps')!.textContent!.indexOf('First'));
+    expect((doc.activeElement as HTMLElement).getAttribute('aria-label')).toMatch(/^Move Step 2 /);
+  });
+});

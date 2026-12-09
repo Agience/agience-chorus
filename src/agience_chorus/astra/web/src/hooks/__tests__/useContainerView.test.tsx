@@ -7,7 +7,7 @@ import { act, renderHook } from '@testing-library/react';
 vi.mock('../../api/api', () => ({ get: vi.fn(), getList: vi.fn(), post: vi.fn(() => Promise.resolve({ primary: [] })),
   postList: vi.fn(), patch: vi.fn(), del: vi.fn(), put: vi.fn() }));
 
-import { getList, post } from '../../api/api';
+import { get, post } from '../../api/api';
 import { useContainerView, VIEW_SETTLE_MS } from '../useContainerView';
 import { announceArtifactChange, announceMembershipChange } from '@/constants/strings';
 
@@ -17,15 +17,18 @@ const one = [note];
 const gone = { id: 'n9', state: 'archived', content: 'old' };
 
 const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(VIEW_SETTLE_MS + 1); }); };
-const reads = () => vi.mocked(getList).mock.calls.length;
+const reads = () => vi.mocked(get).mock.calls.length;
 const runs = () => vi.mocked(post).mock.calls.length;
 const lastMembers = () => (vi.mocked(post).mock.calls.slice(-1)[0]?.[1] as { members: { id: string; content?: string }[] }).members;
 
 describe('useContainerView', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.mocked(getList).mockReset().mockImplementation((_url: string, config?: Record<string, unknown>) =>
-      Promise.resolve((config?.params as { state?: string } | undefined)?.state === 'archived' ? [gone] : [note]) as never);
+    const asNode = (m: { id: string; state: string; content: string }) => ({
+      ...m, content_type: 'text/markdown', created_at: 1, updated_at: 1, context: {} });
+    vi.mocked(get).mockReset().mockImplementation((_url: string, config?: Record<string, unknown>) =>
+      Promise.resolve({ items: (config?.params as { state?: string } | undefined)?.state === 'archived'
+        ? [asNode(gone)] : [asNode(note)], next: null }) as never);
     vi.mocked(post).mockClear();
   });
   afterEach(() => { vi.useRealTimers(); });

@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { Artifact } from '@/context/workspace/workspace.types';
 import { getContentType, type ViewMode } from '@/registry/content-types';
-import { listWorkspaceMCPServers } from '@/api/mcp';
 import type { MCPServerConfig, MCPServerInfo, MCPResource } from '@/api/mcp';
-import { useWorkspaces } from '@/hooks/useWorkspaces';
+import { useMcpServers } from '@/hooks/useMcpServers';
 import { cn } from '@/lib/utils';
 import ServerIcon from '@/components/icons/ServerIcon';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -39,39 +38,18 @@ interface ContainerCardViewerProps {
  * consistent with the left rail.
  */
 function useContainerMcpData() {
-  const { activeWorkspaceId } = useWorkspaces();
-  const [infos, setInfos] = useState<Record<string, MCPServerInfo>>({});
-
-  // Derive server configs from live info
+  const { infos, error, reload } = useMcpServers();
   const servers: MCPServerConfig[] = useMemo(
     () => Object.entries(infos).map(([id, info]) => ({ id, label: info.name || id, icon: info.icon })),
     [infos]
   );
-
-  // Fetch per-workspace server info when workspace changes
-  useEffect(() => {
-    if (!activeWorkspaceId) {
-      setInfos({});
-      return;
-    }
-    listWorkspaceMCPServers(activeWorkspaceId)
-      .then((list) => {
-        const map: Record<string, MCPServerInfo> = {};
-        list.forEach((info) => {
-          map[info.server] = info;
-        });
-        setInfos(map);
-      })
-      .catch((err) => console.error('ContainerCardViewer: listWorkspaceMCPServers failed', err));
-  }, [activeWorkspaceId]);
-
-  return { servers, infos, activeWorkspaceId };
+  return { servers, infos, error, reload };
 }
 
 export default function ContainerCardViewer({ artifact, mode, onOpenCollection, onAssignToCollection }: ContainerCardViewerProps) {
   const contentType = useMemo(() => getContentType(artifact), [artifact]);
   const { updateArtifact } = useWorkspace();
-  const { servers, infos } = useContainerMcpData();
+  const { servers, infos, error, reload } = useContainerMcpData();
 
   // Derive persisted layout from artifact.context (artifact-defined behavior)
   const layout = useMemo(() => {
@@ -165,7 +143,9 @@ export default function ContainerCardViewer({ artifact, mode, onOpenCollection, 
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-2">
-        {isTreeMode ? (
+        {error ? (
+          <McpLoadError onRetry={reload} />
+        ) : isTreeMode ? (
           <>
             {contentType.containerVariant === 'resources' && (
               <ResourcesTree servers={servers} infos={infos} onOpenCollection={onOpenCollection} onAssignToCollection={onAssignToCollection} />
@@ -520,6 +500,18 @@ function PromptsGrid({ servers, infos }: TreeProps) {
   );
 }
 
+/** The MCP server list could not be loaded: said apart from "none configured", with a retry. */
+function McpLoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="px-2 py-1 text-sm text-red-600 flex items-center gap-2">
+      <span>Could not load the MCP servers.</span>
+      <button type="button" className="underline" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 function EmptyTreeState({ label }: { label: string }) {
   return (
     <div className="px-2 h-7 text-sm text-muted-foreground flex items-center">
@@ -602,9 +594,10 @@ function buildServerPromptsRows(servers: MCPServerConfig[], infos: Record<string
 // without the ContainerCardViewer header/chrome.
 export function ContainerTreePreview({ artifact }: { artifact: Artifact }) {
   const contentType = useMemo(() => getContentType(artifact), [artifact]);
-  const { servers, infos } = useContainerMcpData();
+  const { servers, infos, error, reload } = useContainerMcpData();
 
   if (!contentType.isContainer) return null;
+  if (error) return <McpLoadError onRetry={reload} />;
 
   return (
     <>

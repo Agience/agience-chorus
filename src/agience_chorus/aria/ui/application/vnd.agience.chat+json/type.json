@@ -47,6 +47,7 @@
     "default_state": "active",
     "is_container": false,
     "creatable": true,
+    "everyday": true,
     "viewer": "chat",
     "resource_uri": "ui://aria/vnd.agience.chat.html",
     "resource_server": "aria"

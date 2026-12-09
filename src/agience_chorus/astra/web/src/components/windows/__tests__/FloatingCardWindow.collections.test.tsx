@@ -55,7 +55,7 @@ vi.mock('@/api/collections', () => ({ ...api,
 describe('Manage Collections', () => {
   it('ticks every container the artifact is in, workspaces included', async () => {
     render(<FloatingCardWindow artifactId="backlog" zIndex={10} onClose={() => {}} />);
-    fireEvent.click(await screen.findByTitle('Collections'));
+    fireEvent.click(await screen.findByTitle('Assign to collections'));
     fireEvent.click(await screen.findByText('Change'));
     await waitFor(() => expect(pickerProps).toHaveBeenCalled());
     expect(pickerProps.mock.calls[pickerProps.mock.calls.length - 1]?.[0]).toEqual(['ws-agency', 'col-1', 'col-hidden']);
@@ -63,7 +63,7 @@ describe('Manage Collections', () => {
 
   it('shows the names Mantle gives, and none for a container its reader may not read', async () => {
     render(<FloatingCardWindow artifactId="backlog" zIndex={10} onClose={() => {}} />);
-    fireEvent.click(await screen.findByTitle('Collections'));
+    fireEvent.click(await screen.findByTitle('Assign to collections'));
     expect((await screen.findAllByText(/^chip:/)).map((n) => n.textContent)).toEqual(['chip:Agience', 'chip:Notes']);
   });
 
@@ -72,7 +72,7 @@ describe('Manage Collections', () => {
                   containers: [{ id: 'ws-agency', name: 'Agience' }] };
     api.changeMemberships.mockResolvedValue({ items: [now], all: ['ws-agency'], some: [], archived: [], failed: [] });
     render(<FloatingCardWindow artifactId="backlog" zIndex={10} onClose={() => {}} />);
-    fireEvent.click(await screen.findByTitle('Collections'));
+    fireEvent.click(await screen.findByTitle('Assign to collections'));
     fireEvent.click(await screen.findByText('Change'));
     fireEvent.click(await screen.findByText('pick'));
     await waitFor(() => expect(patchArtifactLocally).toHaveBeenCalledWith({

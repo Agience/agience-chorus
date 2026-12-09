@@ -9,8 +9,6 @@ vi.mock('../../../api/search', () => ({
   searchGlobal: vi.fn(),
   searchWorkspace: vi.fn(),
   searchCollection: vi.fn(),
-  getWorkspaceSuggestions: vi.fn(() => Promise.resolve({ tags: [], titles: [] })),
-  getCollectionSuggestions: vi.fn(() => Promise.resolve({ tags: [], titles: [] })),
 }));
 
 vi.mock('@/context/shortcuts/useShortcuts', () => ({
@@ -21,7 +19,7 @@ describe('The search filters panel', () => {
   it('opens in a portal and closes from its toggle', () => {
     const { container } = render(
       <div style={{ overflow: 'hidden' }}>
-        <AdvancedSearch scope="global" scopeId="" enableSuggestions={false} compact />
+        <AdvancedSearch scope="global" scopeId="" compact />
       </div>,
     );
     const toggle = screen.getByTitle('Advanced search filters');
@@ -35,7 +33,7 @@ describe('The search filters panel', () => {
   });
 
   it('closes on Escape', () => {
-    render(<AdvancedSearch scope="global" scopeId="" enableSuggestions={false} compact />);
+    render(<AdvancedSearch scope="global" scopeId="" compact />);
     fireEvent.click(screen.getByTitle('Advanced search filters'));
     fireEvent.keyDown(screen.getByLabelText('Has tag'), { key: 'Escape' });
     expect(screen.queryByText('Apply filters')).toBeNull();

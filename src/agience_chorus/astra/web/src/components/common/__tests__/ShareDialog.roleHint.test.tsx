@@ -38,9 +38,15 @@ function renderShare() {
 }
 
 describe('ShareDialog text', () => {
-  it('says what the link opens and what the chosen role may do', async () => {
+  it('says what a person who opens the link without an invite sees', async () => {
     renderShare();
-    expect(screen.getByText('Anyone with the link can open this page. Only people you invite can see what is in it.')).toBeTruthy();
+    const label = screen.getByText('Copy link');
+    expect(label.nextElementSibling?.textContent).toBe(
+      'Only people you invite can open this link. Anyone else who opens it is told it has not been shared with them and to ask you for an invitation.');
+  });
+
+  it('says what the chosen role may do', async () => {
+    renderShare();
     await waitFor(() => expect(screen.getByTestId('share-role-hint').textContent).toBe('Viewer: can read.'));
     fireEvent.change(screen.getByDisplayValue('Viewer'), { target: { value: 'contributor' } });
     expect(screen.getByTestId('share-role-hint').textContent)

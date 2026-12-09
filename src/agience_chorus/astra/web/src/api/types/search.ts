@@ -71,25 +71,4 @@ export interface SearchResponse {
   size: number;
 }
 
-export interface SuggestionsRequest {
-  query_text: string;
-  collection_id?: string;
-  limit?: number;
-  types?: ('tags' | 'titles')[];
-}
-
-export interface TagSuggestion {
-  value: string;
-  count: number;
-}
-
-export interface TitleSuggestion {
-  id: string;
-  title: string;
-}
-
-export interface SuggestionsResponse {
-  tags?: TagSuggestion[];
-  titles?: TitleSuggestion[];
-}
 

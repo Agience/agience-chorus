@@ -1,6 +1,6 @@
 import { ReactNode, useState, useEffect, useCallback, useRef } from 'react';
 import { CollectionsContext } from './CollectionsContext';
-import { Collection } from './collection.types';
+import type { CollectionResponse } from '../../api/types/collection';
 import { useAuth } from '../../hooks/useAuth';
 import {
   listCollections,
@@ -12,7 +12,7 @@ import { COLLECTION_CONTENT_TYPE } from '../../utils/content-type';
 
 export const CollectionsProvider = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated, loading: authLoading } = useAuth();
-  const [collections, setCollections] = useState<Collection[]>([]);
+  const [collections, setCollections] = useState<CollectionResponse[]>([]);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -43,7 +43,7 @@ export const CollectionsProvider = ({ children }: { children: ReactNode }) => {
 
   // A collection saved or created anywhere in the app is read again, so a rename shows in every
   // list without a reload. 2026-10-29, a tester renamed a collection and Ctrl+K kept the old name.
-  const listedRef = useRef<Collection[]>([]);
+  const listedRef = useRef<CollectionResponse[]>([]);
   listedRef.current = collections;
   useEffect(() => {
     if (authLoading || (!isAuthenticated && !hasGrantKeys)) return;

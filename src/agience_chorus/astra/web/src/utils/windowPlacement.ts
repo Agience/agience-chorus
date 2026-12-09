@@ -25,3 +25,23 @@ export function besideRect(
   if (left >= EDGE) return { x: left, y };
   return null;
 }
+
+/** The smallest a window is made while the screen has room for it. */
+const MIN_W = 360;
+const MIN_H = 260;
+/** The space a window keeps from the screen's edges, and how much of its header stays on screen. */
+const MARGIN = 8;
+const HEADER_KEPT = 80;
+
+/**
+ * A window's rect fitted to a vw×vh screen: never wider than the screen less its margins, its right
+ * edge (where Close is) always on screen, and its header never below the bottom. On a phone the
+ * window takes the screen's width; on a wide screen it keeps its size and is only moved back in.
+ */
+export function fitRect(r: WindowRect, vw: number, vh: number): WindowRect {
+  const w = Math.max(Math.min(MIN_W, vw - 2 * MARGIN), Math.min(r.w, vw - 2 * MARGIN));
+  const h = Math.max(Math.min(MIN_H, vh - 2 * MARGIN), Math.min(r.h, vh - 2 * MARGIN));
+  const x = Math.max(MARGIN, Math.min(r.x, vw - w - MARGIN));
+  const y = Math.max(MARGIN, Math.min(r.y, vh - HEADER_KEPT));
+  return { x, y, w, h };
+}

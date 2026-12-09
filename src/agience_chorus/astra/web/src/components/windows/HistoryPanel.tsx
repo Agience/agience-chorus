@@ -2,10 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { listGrants } from '@/api/collections';
-import {
-  getAccessLog, getVersion, listVersions, restoreVersion,
-  type AccessEvent, type VersionSummary,
-} from '@/api/history';
+import { getVersion, listVersions, restoreVersion, type VersionSummary } from '@/api/history';
 import { announceArtifactChange } from '@/constants/strings';
 import { useAuth } from '@/hooks/useAuth';
 import { useWorkspace } from '@/hooks/useWorkspace';
@@ -14,40 +11,22 @@ import { errorDetail } from '@/utils/errorDetail';
 import { formatDayTime } from '@/utils/dates';
 import { keyList, unique } from '@/display-state/lists';
 
-type Load<T> = { state: 'loading' } | { state: 'ready'; items: T[] } | { state: 'forbidden' } | { state: 'failed' };
+type Load<T> = { state: 'loading' } | { state: 'ready'; items: T[] } | { state: 'failed' };
 
 /**
- * A card's history, as the store recorded it, in two tabs.
- *
- * Versions: the card's earlier versions (`GET /artifacts/{id}/versions`), each readable and
+ * A card's history: its earlier versions (`GET /artifacts/{id}/versions`), each readable and
  * restorable. Every content edit keeps the version it replaced; the list shows the ones this person
- * can read. 2026-10-23, a tester found History showed access only, with no way to an earlier version.
- *
- * Access: who reached it, what they did and whether it was allowed (`GET /artifacts/{id}/access-log`).
- * Only someone who administers the card may read it, and that read is itself recorded; anyone else
- * is told so rather than shown an error.
+ * can read, each with who made it.
  */
 export function HistoryPanel({ artifact }: { artifact: Artifact }) {
-  const [tab, setTab] = useState<'versions' | 'access'>('versions');
   const { user } = useAuth();
-  const userId = user?.id;
-  const [access, setAccess] = useState<Load<AccessEvent>>({ state: 'loading' });
-  // Who each reader is, by the name the owner gave the grant that reaches them (on this card or a
-  // container it is in). Only the owner reads the access log, and only the owner lists grants, so
-  // nobody learns a name here that they did not give.
+  // Who made each version, by the name the owner gave the grant that reaches them (on this card or
+  // a container it is in). Only the owner lists grants, so nobody learns a name they did not give.
   const [names, setNames] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let cancelled = false;
     const id = String(artifact.id ?? '');
-    setAccess({ state: 'loading' });
-    getAccessLog(id)
-      .then((page) => { if (!cancelled) setAccess({ state: 'ready', items: page.items }); })
-      .catch((e: { response?: { status?: number } }) => {
-        if (cancelled) return;
-        const status = e?.response?.status;
-        setAccess({ state: status === 403 || status === 404 ? 'forbidden' : 'failed' });
-      });
     const places = [id, ...(artifact.container_ids ?? []), ...(artifact.collection_id ? [artifact.collection_id] : [])];
     Promise.allSettled(unique(keyList(places)).map((r) => listGrants(r)))
       .then((pages) => {
@@ -64,22 +43,10 @@ export function HistoryPanel({ artifact }: { artifact: Artifact }) {
     return () => { cancelled = true; };
   }, [artifact.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const tabClass = (on: boolean) =>
-    `px-3 py-1.5 text-xs font-medium border-b-2 ${on ? 'border-gray-800 text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-700'}`;
   return (
     <div className="h-full flex flex-col" data-testid="history">
-      <div role="tablist" className="flex gap-1 px-3 border-b border-gray-100">
-        <button role="tab" aria-selected={tab === 'versions'} className={tabClass(tab === 'versions')}
-          onClick={() => setTab('versions')}>Versions</button>
-        <button role="tab" aria-selected={tab === 'access'} className={tabClass(tab === 'access')}
-          onClick={() => setTab('access')}>Access</button>
-      </div>
       <div className="flex-1 min-h-0 overflow-y-auto p-3">
-        {tab === 'versions'
-          ? <VersionsSection artifact={artifact} userId={userId} names={names} />
-          : access.state === 'loading'
-            ? <div className="text-sm text-gray-400">Loading access…</div>
-            : <AccessSection access={access} userId={userId} names={names} />}
+        <VersionsSection artifact={artifact} userId={user?.id} names={names} />
       </div>
     </div>
   );
@@ -94,6 +61,8 @@ function VersionsSection({ artifact, userId, names }: {
   const [chosen, setChosen] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ title: string; content: string } | 'loading' | 'failed' | null>(null);
   const [restoring, setRestoring] = useState(false);
+  // Bumped by Try again, to read the chosen version again.
+  const [previewTry, setPreviewTry] = useState(0);
 
   const load = useCallback(() => {
     let cancelled = false;
@@ -119,7 +88,7 @@ function VersionsSection({ artifact, userId, names }: {
       })
       .catch(() => { if (!cancelled) setPreview('failed'); });
     return () => { cancelled = true; };
-  }, [id, chosen]);
+  }, [id, chosen, previewTry]);
 
   const restore = async (version: VersionSummary) => {
     setRestoring(true);
@@ -142,7 +111,7 @@ function VersionsSection({ artifact, userId, names }: {
   };
 
   if (versions.state === 'loading') return <div className="text-sm text-gray-400">Loading versions…</div>;
-  if (versions.state !== 'ready') return <div className="text-sm text-red-500">The versions could not be loaded.</div>;
+  if (versions.state !== 'ready') return <Failed text="The versions could not be loaded." onRetry={() => { load(); }} />;
   if (versions.items.length <= 1) {
     return <div className="text-sm text-gray-500">No earlier versions yet. Each change to the content or title keeps the one before it.</div>;
   }
@@ -156,6 +125,9 @@ function VersionsSection({ artifact, userId, names }: {
               type="button"
               onClick={() => setChosen(v.current || v.id === chosen ? null : v.id)}
               disabled={v.current}
+              // Chosen is said, not only shaded; the current version is marked as such.
+              aria-pressed={v.current ? undefined : v.id === chosen}
+              aria-current={v.current ? 'true' : undefined}
               className={`w-full text-left px-3 py-2 text-xs ${v.id === chosen ? 'bg-gray-50' : 'hover:bg-gray-50'} disabled:cursor-default`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -172,7 +144,7 @@ function VersionsSection({ artifact, userId, names }: {
       {versions.state === 'ready' && selected && (
         <div className="border border-gray-200 rounded p-3 space-y-2" data-testid="version-preview">
           {preview === 'loading' && <div className="text-xs text-gray-400">Loading this version…</div>}
-          {preview === 'failed' && <div className="text-xs text-red-500">This version could not be loaded.</div>}
+          {preview === 'failed' && <Failed small text="This version could not be loaded." onRetry={() => setPreviewTry((n) => n + 1)} />}
           {preview && typeof preview === 'object' && (
             <>
               <div className="text-sm font-semibold text-gray-900">{preview.title || 'Untitled'}</div>
@@ -195,53 +167,21 @@ function VersionsSection({ artifact, userId, names }: {
   );
 }
 
-function safeJson(text: string): Record<string, unknown> {
-  try { const v = JSON.parse(text); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+/** A read that failed, said in words, with Try again. */
+function Failed({ text, onRetry, small }: { text: string; onRetry: () => void; small?: boolean }) {
+  return (
+    <div role="alert" className={`flex items-center gap-2 ${small ? 'text-xs' : 'text-sm'} text-red-600`}>
+      <span>{text}</span>
+      <button type="button" onClick={onRetry}
+        className="px-2 py-0.5 text-xs font-medium text-gray-800 border border-gray-300 rounded hover:bg-gray-50">
+        Try again
+      </button>
+    </div>
+  );
 }
 
-function AccessSection({ access, userId, names }: {
-  access: Load<AccessEvent>; userId?: string | null; names: Record<string, string>;
-}) {
-  if (access.state === 'forbidden') {
-    return (
-      <div className="text-sm text-gray-500" data-testid="history-forbidden">
-        Only people who administer this artifact can see who accessed it.
-      </div>
-    );
-  }
-  if (access.state === 'failed') {
-    return <div className="text-sm text-red-500">The history could not be loaded.</div>;
-  }
-  if (access.state !== 'ready' || access.items.length === 0) {
-    return <div className="text-sm text-gray-500">No access recorded yet.</div>;
-  }
-  return (
-    <section data-testid="history-panel">
-      <h3 className="mb-1 text-xs font-semibold text-gray-500">Access</h3>
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="text-left text-gray-400">
-            <th className="py-1 pr-2 font-medium">When</th>
-            <th className="py-1 pr-2 font-medium">Who</th>
-            <th className="py-1 pr-2 font-medium">Did</th>
-            <th className="py-1 font-medium">Result</th>
-          </tr>
-        </thead>
-        <tbody>
-          {access.items.map((ev, i) => (
-            <tr key={`${ev.ts}-${i}`} className="border-t border-gray-100">
-              <td className="py-1 pr-2 whitespace-nowrap text-gray-600">{formatTime(ev.ts)}</td>
-              <td className="py-1 pr-2 text-gray-700">{who(ev, userId, names)}</td>
-              <td className="py-1 pr-2 text-gray-700">{ev.action}</td>
-              <td className={`py-1 ${ev.result === 'denied' ? 'text-red-600' : 'text-green-700'}`}>
-                {ev.result}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  );
+function safeJson(text: string): Record<string, unknown> {
+  try { const v = JSON.parse(text); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
 
 function person(id: string, userId?: string | null, names: Record<string, string> = {}): string {
@@ -249,19 +189,6 @@ function person(id: string, userId?: string | null, names: Record<string, string
   const short = (id || '?').slice(0, 8);
   return names[id] ? `${names[id]} (${short})` : `Someone else (${short})`;
 }
-
-function who(ev: AccessEvent, userId?: string | null, names: Record<string, string> = {}): string {
-  // `via` is how the caller authenticated; `actor` the persona or client acting for a person.
-  const via = typeof ev.ctx?.via === 'string' ? ev.ctx.via : '';
-  const actor = typeof ev.ctx?.actor === 'string' && ev.ctx.actor ? ev.ctx.actor : '';
-  if (via === 'grant_key') {
-    const keyId = typeof ev.ctx?.grant_key_id === 'string' ? ev.ctx.grant_key_id : ev.principal_id;
-    return `Key ${String(keyId || '').slice(0, 8)}`;
-  }
-  const p = person(ev.principal_id, userId, names);
-  return actor ? `${p}, through ${actor}` : p;
-}
-
 
 function formatTime(ts: string | number): string {
   const d = typeof ts === 'number' ? new Date(ts * (ts < 1e12 ? 1000 : 1)) : new Date(ts);

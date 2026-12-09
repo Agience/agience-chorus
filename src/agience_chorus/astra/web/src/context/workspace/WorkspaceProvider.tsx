@@ -13,6 +13,7 @@ import {
 } from '../../api/workspaces';
 import { WorkspaceContext } from './WorkspaceContext';
 import { ConfirmContext } from '@/context/dialog/ConfirmContext';
+import { createSettingUp } from '@/utils/createSettingUp';
 import { showIssued, takeIssued } from './issuedToken';
 import { Artifact } from './workspace.types';
 import { allows } from '@/utils/artifact-permissions';
@@ -30,6 +31,7 @@ import type { ArtifactVersion } from './WorkspaceContext';
 import { COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE } from '../../utils/content-type';
 import { OPEN_TRASH_EVENT, TRASH_RETENTION_DAYS, announceArtifactChange } from '../../constants/strings';
 import { keyList, keyedIn, keyedNotIn, moveGroup, toggle, unique, without, withoutKey } from '@/display-state/lists';
+import { titleFromFirstLine } from '../../utils/titleFromFirstLine';
 
 /** When a create the page stopped waiting for is looked for again in the workspace (ms). */
 const CREATE_RECHECK_MS = [3000, 10000, 30000];
@@ -245,9 +247,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       
       try {
         // A token the create issued is shown once and kept out of everything below.
-        const { record: created, issued } = takeIssued(
-          await addArtifactToWorkspace(activeWorkspace.id, payload) as Artifact,
-        );
+        // A create its collection must first be linked for (a numbered type) is set up with the
+        // person; null when they cancel.
+        const made = await createSettingUp(activeWorkspace.id, payload, dialog, activeWorkspace.name);
+        if (!made) return null;
+        const { record: created, issued } = takeIssued(made as Artifact);
         await showIssued(dialog, issued);
 
         // At its position, unless its "created" event already put it in the store.
@@ -279,7 +283,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return null;
       }
     },
-    [activeWorkspace?.id, artifacts, dialog, refreshArtifacts]
+    [activeWorkspace?.id, activeWorkspace?.name, artifacts, dialog, refreshArtifacts]
   );
 
   // The artifact as it is now, merged into what is on screen, at the version it was read.
@@ -319,13 +323,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [activeWorkspace?.id, refreshArtifacts]);
 
   const updateArtifact = useCallback(
-    async (patchIn: Partial<Artifact>, version?: ArtifactVersion,
+    async (patchAsked: Partial<Artifact>, version?: ArtifactVersion,
       options?: { announce?: boolean }): Promise<boolean> => {
       if (!activeWorkspace?.id) return false;
 
       // An archived artifact is read-only: the store answers an edit to it with 404, and the
       // refresh after the failure drops it from view with the edit lost. Only restoring it is sent.
-      const current = [...artifacts, ...openedArtifacts, ...displayedArtifacts].find(c => String(c.id) === String(patchIn.id));
+      const current = [...artifacts, ...openedArtifacts, ...displayedArtifacts].find(c => String(c.id) === String(patchAsked.id));
+      // An artifact still named after its type takes its name from its first line once it has
+      // one; a name the person gave is kept (titleFromFirstLine).
+      const titled = typeof patchAsked.content !== 'undefined' && current
+        ? titleFromFirstLine(current.context, patchAsked.context, patchAsked.content) : undefined;
+      const patchIn: Partial<Artifact> = titled
+        ? { ...patchAsked, context: stringifyArtifactContext(titled) } as Partial<Artifact> : patchAsked;
       const restoring = patchIn.state === 'live';
       if (current?.state === 'archived' && !restoring
           && (typeof patchIn.context !== 'undefined' || typeof patchIn.content !== 'undefined')) {
@@ -442,57 +452,55 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const writeDocument = useCallback(
     async (id: string, content: string, pastes: string, version?: ArtifactVersion): Promise<string | null> => {
-      // Astra's write_document keeps the authorship record (FR-044) beside the text it writes.
-      let answer: { status?: string; reason?: string; authorship?: unknown; etag?: string } = {};
+      // The text and its authorship record (FR-044) are the person's own one write to the core.
+      // Astra works the record out from the text as stored and the record kept with it; without
+      // the stored text there is nothing to diff against, so the text goes alone and the old
+      // record no longer covers it.
+      const mine = [...artifactsRef.current, ...openedArtifactsRef.current].find(c => String(c.id) === id);
+      const ctx = safeParseArtifactContext(mine?.context);
+      let authorship: unknown;
+      const before = mine && typeof mine.content === 'string' ? mine.content : undefined;
+      const asked = before !== undefined;
+      if (asked) {
+        try {
+          const result = await proxyToolCall('record_write', {
+            before, after: content, pastes,
+            authorship: ctx.authorship === undefined ? '' : JSON.stringify(ctx.authorship),
+          }, 'astra');
+          const answer = JSON.parse(result.content?.[0]?.text ?? '{}');
+          if (answer.status === 'ok') authorship = answer.authorship;
+        } catch (err) {
+          console.warn('The authorship record could not be worked out', err);
+        }
+      }
+      const context = authorship === undefined ? undefined : stringifyArtifactContext({ ...ctx, authorship });
+      let etag: string | undefined;
       try {
-        const result = await proxyToolCall('write_document',
-          { artifact_id: id, content, pastes, if_match: version?.etag ?? '' }, 'astra');
-        answer = JSON.parse(result.content?.[0]?.text ?? '{}');
+        etag = (await updateArtifactAtVersion(id, context === undefined ? { content } : { content, context },
+          version?.etag ?? '')).etag;
       } catch (err) {
-        answer = { status: 'error', reason: err instanceof Error ? err.message : 'Unknown error' };
-      }
-      if (answer.status === 'conflict' && version) {
-        await showNewer(id, version);
-        return null;
-      }
-      if (answer.status !== 'ok') {
+        if (err instanceof ArtifactChangedError && version) {
+          await showNewer(id, version);
+          return null;
+        }
         toast.error('Could not save the artifact', {
-          description: answer.status === 'conflict' ? 'It was changed elsewhere; reopen it to see the change.'
-            : answer.reason || 'Unknown error',
+          description: err instanceof ArtifactChangedError ? 'It was changed elsewhere; reopen it to see the change.'
+            : err instanceof Error ? err.message : 'Unknown error',
         });
         return null;
       }
-      if (version && answer.etag) version.etag = answer.etag;
-      // Astra writes the text alone: it reads as a narrowed delegation, which is not shown the
-      // person's sealed keys, the title among them. The record it answers with is kept here, in
-      // the person's own copy of the context, and stored by the person's own write (B-6217).
-      const authorship = answer.authorship;
-      const withRecord = (context: unknown) => {
-        const ctx = safeParseArtifactContext(context);
-        return stringifyArtifactContext(authorship === undefined ? ctx : { ...ctx, authorship });
-      };
-      const mine = [...artifactsRef.current, ...openedArtifactsRef.current].find(c => String(c.id) === id);
-      const patch = { id, content, context: withRecord(mine?.context) };
+      if (version && etag) version.etag = etag;
+      if (asked && context === undefined) toast.warning('The text is saved, but not who wrote it');
+      const kept = (prev: unknown) => context ?? (typeof prev === 'string' ? prev : stringifyArtifactContext(safeParseArtifactContext(prev)));
+      const patch = { id, content, context: kept(mine?.context) };
       const saved = (prev: Artifact[]) => prev.map(c => (String(c.id) === id
-        ? { ...c, content, context: withRecord(c.context) } as Artifact : c));
+        ? { ...c, content, context: kept(c.context) } as Artifact : c));
       setArtifacts(saved);
       setOpenedArtifacts(saved);
-      if (authorship !== undefined) {
-        try {
-          if (version) {
-            version.etag = (await updateArtifactAtVersion(id, { context: patch.context }, version.etag)).etag;
-          } else if (activeWorkspace?.id) {
-            await updateWorkspaceArtifact(activeWorkspace.id, id, { context: patch.context });
-          }
-        } catch (err) {
-          toast.error('The text is saved, but not who wrote it', { description: errorDetail(err, 'Unknown error') });
-          return null;
-        }
-      }
       announceArtifactChange(patch);
       return patch.context;
     },
-    [showNewer, activeWorkspace?.id]
+    [showNewer]
   );
 
   const removeArtifact = useCallback(

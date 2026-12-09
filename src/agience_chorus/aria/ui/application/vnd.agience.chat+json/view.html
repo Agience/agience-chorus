@@ -132,7 +132,7 @@
   <div class="messages"><div class="empty-state">Loading...</div></div>
   <div class="input-bar">
     <div class="input-wrap"><textarea disabled placeholder="Loading..."></textarea></div>
-    <button class="send-btn" disabled><svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/></svg></button>
+    <button class="send-btn" disabled aria-label="Send" title="Send"><svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/></svg></button>
   </div>
 </div>
 
@@ -185,6 +185,8 @@ async function updateArtifact(patch) {
 let _messages = [];
 let _toolCallsMap = {};   // index -> [{name, arguments, result}]
 let _loading = false;
+// Each turn's number: Stop moves it on, so the answer of a stopped turn is dropped when it arrives.
+let _turn = 0;
 let _error = null;
 let _autoSent = false;
 let _openTools = {};       // track which tool badges are expanded
@@ -277,6 +279,7 @@ async function persistMessages() {
 }
 
 async function sendTurn(messages) {
+  const turn = ++_turn;
   _loading = true;
   _error = null;
   _streamingContent = '';
@@ -297,6 +300,7 @@ async function sendTurn(messages) {
       arguments: { question, workspace_id: workspaceId },
     });
 
+    if (turn !== _turn) return;
     const textContent = (result.content || []).find(c => c.type === 'text');
     const text = (textContent && textContent.text) || '';
     let parsed;
@@ -318,15 +322,28 @@ async function sendTurn(messages) {
 
     await persistMessages();
   } catch (err) {
+    if (turn !== _turn) return;
     console.error('[ChatViewer] turn failed', err);
     _error = (err && err.message) || 'Something went wrong. Please try again.';
   } finally {
+    if (turn !== _turn) return;
     _loading = false;
     _streamingContent = '';
     _streamingStatus = '';
     render();
     scrollToBottom();
   }
+}
+
+// Stop ends the wait for a running turn: the question stays in the chat, and its answer is dropped when it
+// arrives. Asking the notes writes nothing, so there is nothing to undo.
+function stopTurn() {
+  if (!_loading) return;
+  _turn += 1;
+  _loading = false;
+  _streamingContent = '';
+  _streamingStatus = '';
+  render();
 }
 
 function handleSend() {
@@ -441,9 +458,11 @@ function render() {
         <textarea id="chat-input" placeholder="Message..." rows="1" ${_loading ? 'disabled' : ''}
           onkeydown="handleKeyDown(event)" oninput="autoGrow(this)"></textarea>
       </div>
-      <button class="send-btn" onclick="handleSend()" ${_loading ? 'disabled' : ''}>
+      ${_loading
+        ? '<button class="send-btn" onclick="stopTurn()" aria-label="Stop" title="Stop"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></button>'
+        : `<button class="send-btn" onclick="handleSend()" aria-label="Send" title="Send">
         <svg viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2L15 22L11 13L2 9L22 2Z"/></svg>
-      </button>
+      </button>`}
     </div>
   `;
 

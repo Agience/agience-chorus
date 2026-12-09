@@ -9,8 +9,6 @@ vi.mock('../../../api/search', () => ({
   searchGlobal: (...a: unknown[]) => searchGlobalMock(...a),
   searchWorkspace: vi.fn(),
   searchCollection: vi.fn(),
-  getWorkspaceSuggestions: vi.fn(() => Promise.resolve({ tags: [], titles: [] })),
-  getCollectionSuggestions: vi.fn(() => Promise.resolve({ tags: [], titles: [] })),
 }));
 
 vi.mock('@/context/shortcuts/useShortcuts', () => ({
@@ -25,7 +23,7 @@ describe('AdvancedSearch refresh', () => {
     searchGlobalMock.mockResolvedValue(empty);
     const onResults = vi.fn();
     const { rerender } = render(
-      <AdvancedSearch scope="global" scopeId="" enableSuggestions={false} compact onResults={onResults} refreshTrigger={0} />);
+      <AdvancedSearch scope="global" scopeId="" compact onResults={onResults} refreshTrigger={0} />);
     fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'budget' } });
     await act(async () => { vi.advanceTimersByTime(300); });
     expect(searchGlobalMock).toHaveBeenCalledTimes(1);
@@ -33,7 +31,7 @@ describe('AdvancedSearch refresh', () => {
     const answer = { ...empty, hits: [{ id: 'a2' }], total: 1, query_text: 'budget' };
     searchGlobalMock.mockResolvedValue(answer);
     rerender(
-      <AdvancedSearch scope="global" scopeId="" enableSuggestions={false} compact onResults={onResults} refreshTrigger={1} />);
+      <AdvancedSearch scope="global" scopeId="" compact onResults={onResults} refreshTrigger={1} />);
     await act(async () => {});
     expect(searchGlobalMock).toHaveBeenCalledTimes(2);
     expect(searchGlobalMock.mock.calls[1][0]).toMatchObject(searchGlobalMock.mock.calls[0][0]);
@@ -44,8 +42,8 @@ describe('AdvancedSearch refresh', () => {
   it('asks nothing when the box is empty', async () => {
     searchGlobalMock.mockClear();
     const { rerender } = render(
-      <AdvancedSearch scope="global" scopeId="" enableSuggestions={false} compact refreshTrigger={0} />);
-    rerender(<AdvancedSearch scope="global" scopeId="" enableSuggestions={false} compact refreshTrigger={1} />);
+      <AdvancedSearch scope="global" scopeId="" compact refreshTrigger={0} />);
+    rerender(<AdvancedSearch scope="global" scopeId="" compact refreshTrigger={1} />);
     await act(async () => {});
     expect(searchGlobalMock).not.toHaveBeenCalled();
   });

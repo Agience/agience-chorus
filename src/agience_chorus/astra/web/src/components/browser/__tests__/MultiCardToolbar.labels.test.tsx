@@ -22,7 +22,7 @@ describe('The selection bar', () => {
     render(<MultiCardToolbar {...props} />);
     const bar = screen.getByRole('toolbar', { name: '1 selected' });
     const labels = within(bar).getAllByRole('button').map(b => b.textContent?.trim()).filter(Boolean);
-    expect(labels).toEqual(['Archive', 'Tag', 'Collect', 'Remove', 'Delete']);
+    expect(labels).toEqual(['Archive', 'Tag', 'Assign to collections', 'Remove', 'Delete']);
     for (const b of within(bar).getAllByRole('button')) {
       expect(b.textContent).not.toContain('Untitled workspace');
       expect(b.className).toContain('flex-shrink-0');
@@ -36,7 +36,7 @@ describe('The selection bar', () => {
     render(<MultiCardToolbar {...props} />);
     fireEvent.keyDown(screen.getByRole('button', { name: 'More actions' }), { key: 'Enter' });
     const items = screen.getAllByRole('menuitem').map(i => i.textContent?.trim());
-    expect(items).toEqual(['Collect', 'Remove from Untitled workspace 2', 'Delete']);
+    expect(items).toEqual(['Assign to collections', 'Remove from Untitled workspace 2', 'Delete']);
     const remove = screen.getByRole('menuitem', { name: 'Remove from Untitled workspace 2' });
     expect(remove.getAttribute('title')).toBe('Remove from Untitled workspace 2');
     expect(remove.querySelector('.truncate')).toBeTruthy();

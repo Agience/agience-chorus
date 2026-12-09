@@ -133,6 +133,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (setupOperatorToken) {
       params.set('setup_operator_token', setupOperatorToken);
     }
+    // Why the person is signing in (a session that ended): Origin's sign-in page says so.
+    const reason = new URLSearchParams(window.location.search).get('reason');
+    if (reason) params.set('reason', reason);
 
     window.location.href = `${ORIGIN_URI}/auth/authorize?${params.toString()}`;
   };

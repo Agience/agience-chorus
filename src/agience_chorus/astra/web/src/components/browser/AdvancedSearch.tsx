@@ -5,19 +5,12 @@ import {
   searchWorkspace, 
   searchCollection,
   searchGlobal,
-  getWorkspaceSuggestions, 
-  getCollectionSuggestions 
 } from '../../api/search';
 import type {
   SearchRequest,
   SearchResponse,
-  SuggestionsRequest,
-  SuggestionsResponse,
-  TagSuggestion,
-  TitleSuggestion,
 } from '../../api/types/search';
-import { CONTENT_TYPES } from '@/registry/content-types';
-import { keyedNotIn, sortedBy } from '@/display-state/lists';
+import { getSearchableTypes } from '@/registry/content-types';
 import { errorDetail } from '@/utils/errorDetail';
 import { useShortcuts } from '@/context/shortcuts/useShortcuts';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
@@ -33,8 +26,8 @@ interface AdvancedSearchProps {
   onResults?: (results: SearchResponse) => void;
   /** Callback when search is cleared */
   onClear?: () => void;
-  /** Enable/disable autocomplete suggestions */
-  enableSuggestions?: boolean;
+  /** Told what a search asks for when it is sent, and null once it answers, fails or is cleared. */
+  onSearching?: (query: string | null) => void;
   /** Controlled sort mode (from header quick controls) */
   sortMode?: 'relevance' | 'recency';
   /** Trigger to clear the search input (increment to clear) */
@@ -45,6 +38,8 @@ interface AdvancedSearchProps {
   compact?: boolean;
   /** For global scope, choose which sources to include. */
   globalSourceScope?: 'all' | 'collections' | 'workspaces';
+  /** Shows the box when the layout hides it (the phone layout's other pane), before / focuses it. */
+  onShow?: () => void;
 }
 
 export default function AdvancedSearch({
@@ -53,18 +48,20 @@ export default function AdvancedSearch({
   placeholder = 'Search artifacts…',
   onResults,
   onClear,
-  enableSuggestions = true,
+  onSearching,
   sortMode: controlledSortMode,
   clearTrigger,
   refreshTrigger,
   compact = false,
   globalSourceScope = 'all',
+  onShow,
 }: AdvancedSearchProps) {
   const [query, setQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
+  // The latest onSearching, read when a search starts or ends: no callback here changes with it.
+  const searchingRef = useRef(onSearching);
+  searchingRef.current = onSearching;
   const [results, setResults] = useState<SearchResponse | null>(null);
-  const [suggestions, setSuggestions] = useState<SuggestionsResponse>({});
-  const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   // The panel's choices, sent with the text; Mantle writes them into the query it runs.
   const [tagFilter, setTagFilter] = useState('');
@@ -93,7 +90,6 @@ export default function AdvancedSearch({
     if (e.target instanceof Node && anchorRef.current?.contains(e.target)) e.preventDefault();
   };
   const searchDebounceRef = useRef<NodeJS.Timeout | null>(null);
-  const suggestDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   
   // Execute search. Resolves to Mantle's refusal, or '' when it searched.
@@ -119,6 +115,7 @@ export default function AdvancedSearch({
     abortControllerRef.current = controller;
     
     setIsSearching(true);
+    searchingRef.current?.(searchQuery.trim());
     
     try {
       const request: SearchRequest = {
@@ -165,40 +162,13 @@ export default function AdvancedSearch({
       if (onResults) onResults({ hits: [], total: 0, query_text: '', from: 0, size: 20 });
       return refusal;
     } finally {
-      if (!controller.signal.aborted) setIsSearching(false);
+      if (!controller.signal.aborted) {
+        setIsSearching(false);
+        searchingRef.current?.(null);
+      }
     }
     return '';
   }, [scope, scopeId, sortMode, onResults, onClear, exactWords, tagFilter, tagExact, typeChoice, searchArchived]);
-  
-  // Fetch suggestions
-  const fetchSuggestions = useCallback(async (suggestQuery: string) => {
-    if (!suggestQuery.trim() || !enableSuggestions) {
-      setSuggestions({});
-      return;
-    }
-    
-    try {
-      const request: SuggestionsRequest = {
-        query_text: suggestQuery,
-        limit: 8,
-        types: ['tags', 'titles'],
-      };
-      
-      if (scope !== 'global') {
-        request.collection_id = scopeId;
-      }
-      
-      const response = scope === 'workspace'
-        ? await getWorkspaceSuggestions(request)
-        : await getCollectionSuggestions(request);
-      
-      setSuggestions(response);
-      setShowSuggestions(true);
-    } catch (error) {
-      console.error('Suggestions failed:', error);
-      setSuggestions({});
-    }
-  }, [scope, scopeId, enableSuggestions]);
   
   // Handle query change with debouncing
   const handleQueryChange = (value: string) => {
@@ -206,34 +176,26 @@ export default function AdvancedSearch({
     
     // Clear previous timers
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    if (suggestDebounceRef.current) clearTimeout(suggestDebounceRef.current);
     
     // Debounce search (300ms)
     searchDebounceRef.current = setTimeout(() => {
       executeSearch(value);
     }, 300);
-    
-    // Debounce suggestions (200ms - faster for autocomplete feel)
-    suggestDebounceRef.current = setTimeout(() => {
-      fetchSuggestions(value);
-    }, 200);
   };
   
   // Clearing the box ends the search: no timer or request still in flight, and no line under the box
   // that names the search it ended.
   const resetSearch = useCallback(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    if (suggestDebounceRef.current) clearTimeout(suggestDebounceRef.current);
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
     setQuery('');
     setResults(null);
-    setShowSuggestions(false);
-    setSuggestions({});
     setSentQuery('');
     setAppliedFilters([]);
     setNotice('');
     setIsSearching(false);
+    searchingRef.current?.(null);
   }, []);
 
   // Clear search
@@ -264,17 +226,11 @@ export default function AdvancedSearch({
 
   // Pagination beyond the initial results page is handled by the Browser component.
   
-  // Handle suggestion click
-  const handleSuggestionClick = (value: string) => {
-    setQuery(value);
-    setShowSuggestions(false);
-    executeSearch(value);
-    inputRef.current?.focus();
-  };
-  
   // Results render in the Browser component's artifact grid, not in a dropdown here.
   
   // Keyboard shortcuts
+  const showRef = useRef(onShow);
+  showRef.current = onShow;
   useEffect(() => {
     const unregister = registerShortcut({
       id: 'search:focus-global',
@@ -289,7 +245,14 @@ export default function AdvancedSearch({
           return;
         }
         event.preventDefault();
-        inputRef.current?.focus();
+        const show = showRef.current;
+        if (!show) {
+          inputRef.current?.focus();
+          return;
+        }
+        // A box the layout hides takes no focus: show it first, then focus it once it renders.
+        show();
+        setTimeout(() => inputRef.current?.focus(), 0);
       },
       options: {
         description: 'Jump to the global search field',
@@ -329,8 +292,6 @@ export default function AdvancedSearch({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sortMode, globalSourceScope]);
   
-  const hasSuggestions = (suggestions.tags?.length ?? 0) > 0 || (suggestions.titles?.length ?? 0) > 0;
-  
   return (
     <div className="relative w-full max-w-none">
       <div className="flex flex-col gap-2">
@@ -342,9 +303,6 @@ export default function AdvancedSearch({
             type="search"
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
-            onFocus={() => {
-              if (hasSuggestions) setShowSuggestions(true);
-            }}
             placeholder={placeholder}
             className={`w-full ${compact ? 'pl-11 pr-16 py-2.5' : 'pl-11 pr-28 py-2.5'} text-sm border border-border rounded-lg bg-white/95 shadow-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all [&::-webkit-search-cancel-button]:hidden`}
           />
@@ -453,8 +411,8 @@ export default function AdvancedSearch({
                     className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-purple-500"
                   >
                     <option value="">All types</option>
-                    {/* By name; the any-type wildcard is "All types" above. */}
-                    {sortedBy(keyedNotIn(CONTENT_TYPES, (t) => t.content_type, ['*/*']), (t) => t.label).map((t) => (
+                    {/* The types a person can search for, by name, as the registry says. */}
+                    {getSearchableTypes().map((t) => (
                       <option key={t.id} value={t.content_type}>{t.label}</option>
                     ))}
                   </select>
@@ -541,55 +499,6 @@ export default function AdvancedSearch({
         </Popover>
       </div>
 
-      {/* Suggestions */}
-      <Popover open={showSuggestions && hasSuggestions} onOpenChange={(open) => { if (!open) setShowSuggestions(false); }}>
-        <PopoverAnchor virtualRef={anchorRef as RefObject<HTMLDivElement>} />
-        <PopoverContent
-          align="start"
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          onInteractOutside={keepAnchor}
-          className="w-[var(--radix-popover-trigger-width)] bg-white border border-gray-200 rounded-lg shadow-lg p-0 max-h-64 overflow-auto"
-        >
-          {/* Tags */}
-          {suggestions.tags && suggestions.tags.length > 0 && (
-            <div className="py-2">
-              <div className="px-3 py-1 text-xs font-medium text-gray-500 uppercase">
-                Tags
-              </div>
-              {suggestions.tags.map((tag: TagSuggestion) => (
-                <button
-                  key={tag.value}
-                  onClick={() => handleSuggestionClick(`tag:=${tag.value}`)}
-                  className="w-full px-3 py-1.5 text-sm text-left hover:bg-gray-50 flex items-center justify-between group"
-                >
-                  <span className="text-gray-700">{tag.value}</span>
-                  <span className="text-xs text-gray-400 group-hover:text-gray-500">
-                    {tag.count}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-          
-          {/* Titles */}
-          {suggestions.titles && suggestions.titles.length > 0 && (
-            <div className="py-2 border-t border-gray-100">
-              <div className="px-3 py-1 text-xs font-medium text-gray-500 uppercase">
-                Titles
-              </div>
-              {suggestions.titles.map((title: TitleSuggestion) => (
-                <button
-                  key={title.id}
-                  onClick={() => handleSuggestionClick(title.title)}
-                  className="w-full px-3 py-1.5 text-sm text-left hover:bg-gray-50 text-gray-700 truncate"
-                >
-                  {title.title}
-                </button>
-              ))}
-            </div>
-          )}
-        </PopoverContent>
-      </Popover>
 
       {/* Results are displayed in the Browser component's artifact grid */}
     </div>

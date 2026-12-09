@@ -10,7 +10,8 @@ export interface BulkTagApplyRequest {
 interface BulkTagDialogProps {
   open: boolean;
   onClose: () => void;
-  onApply: (request: BulkTagApplyRequest) => void | Promise<void>;
+  /** Resolves false when the change was not made (the person backed out), which keeps the dialog open. */
+  onApply: (request: BulkTagApplyRequest) => void | boolean | Promise<void | boolean>;
   selectedCount: number;
 }
 
@@ -41,10 +42,12 @@ export function BulkTagDialog({ open, onClose, onApply, selectedCount }: BulkTag
     setTags((prev) => without(prev, value));
   };
 
+  // A tag still in the box counts as queued, so Add Tags takes it without Enter.
+  const pending = normalizeTags([...tags, input.trim()]);
+
   const handleApply = async () => {
-    const normalized = normalizeTags(tags);
-    if (!replaceExisting && normalized.length === 0) return;
-    await onApply({ tags: normalized, replaceExisting });
+    if (!replaceExisting && pending.length === 0) return;
+    if ((await onApply({ tags: pending, replaceExisting })) === false) return;
     onClose();
   };
 
@@ -72,6 +75,7 @@ export function BulkTagDialog({ open, onClose, onApply, selectedCount }: BulkTag
                 <button
                   type="button"
                   className="text-gray-500 hover:text-gray-800"
+                  aria-label={`Remove tag ${tag}`}
                   onClick={() => removeTag(tag)}
                 >
                   ×
@@ -122,7 +126,7 @@ export function BulkTagDialog({ open, onClose, onApply, selectedCount }: BulkTag
           <button
             type="button"
             onClick={handleApply}
-            disabled={!replaceExisting && tags.length === 0}
+            disabled={!replaceExisting && pending.length === 0}
             className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {replaceExisting ? 'Apply Tags' : 'Add Tags'}

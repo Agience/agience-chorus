@@ -28,7 +28,7 @@
     "default_mode": "floating",
     "default_state": "view",
     "is_container": false,
-    "creatable": true,
+    "creatable": false,
     "description": "Financial account — wallet, bank account, or ledger tracked by Ophan.",
     "resource_uri": "ui://ophan/vnd.agience.account.html",
     "resource_server": "ophan"

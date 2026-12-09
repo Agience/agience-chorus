@@ -1,11 +1,12 @@
 ﻿// components/modals/CollectionPicker.tsx
-import { useState, useEffect, useMemo, useContext } from 'react';
+import { useState, useEffect, useMemo, useContext, useRef } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../ui/dialog';
 import { FolderOpen, Plus, Search, Check, Minus } from 'lucide-react';
 import { listPlaces, createCollection } from '../../api/collections';
 import { CollectionResponse } from '../../api/types';
 import { COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE } from '@/utils/content-type';
 import { useSearchChoices, inFoundOrder } from '@/hooks/useSearchChoices';
+import { keptFor, keepPlaces } from './keptPlaces';
 import { useWorkspaces } from '../../hooks/useWorkspaces';
 import { AuthContext } from '../../context/auth/AuthContext';
 import { toast } from 'sonner';
@@ -31,6 +32,8 @@ interface CollectionPickerProps {
   multiple?: boolean;
   /** Dialog title */
   title?: string;
+  /** What the confirm button reads, when the picker is opened for one act (Assign). */
+  confirmLabel?: string;
 }
 
 /**
@@ -66,9 +69,11 @@ export function CollectionPicker({
   partialCollectionIds = [],
   multiple = false,
   title = 'Select Collection',
+  confirmLabel,
 }: CollectionPickerProps) {
-  const [collections, setCollections] = useState<CollectionResponse[]>([]);
   const [loading, setLoading] = useState(true);
+  // Each open's read; an older read that answers late is dropped.
+  const readNo = useRef(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selected, setSelected] = useState(() => keySet(selectedCollectionIds));
@@ -80,6 +85,8 @@ export function CollectionPicker({
   const { activeWorkspaceId } = useWorkspaces();
   // Read directly, not `useAuth`: the picker opens outside a signed-in shell too (tests, previews).
   const user = useContext(AuthContext)?.user;
+  const who = String(user?.id ?? '');
+  const [collections, setCollections] = useState<CollectionResponse[]>(() => keptFor(who) ?? []);
 
   // Load collections when dialog opens
   useEffect(() => {
@@ -95,30 +102,45 @@ export function CollectionPicker({
   }, [open]); // Only re-run when modal opens/closes, not when selectedCollectionIds changes
 
   const loadCollections = async () => {
+    const mine = ++readNo.current;
     try {
-      setLoading(true);
+      // What the last read found for this person shows now; the fresh read replaces it.
+      const kept = keptFor(who);
+      if (kept) setCollections(kept);
+      setLoading(!kept);
       setLoadFailed(false);
       // The picker exists to assign artifacts into a collection, so it lists only what the
       // caller can add to ('create'): read-only platform collections are left out by Mantle.
       // Workspaces hold artifacts as collections do, so the one listing offers them too, after
       // the collections and marked as workspaces.
       const listed = await listPlaces('create');
-      setCollections(sortedBy(listed, c => (isWorkspace(c) ? 1 : 0)));
+      if (mine !== readNo.current) return;
+      // An empty listing while the selection is already in some collection is a failed read, not
+      // "no collections": it must not invite a duplicate.
+      if (listed.length === 0 && (selectedCollectionIds.length > 0 || partialCollectionIds.length > 0)) {
+        throw new Error('the listing came back empty for a selection that is in a collection');
+      }
+      const rows = sortedBy(listed, c => (isWorkspace(c) ? 1 : 0));
+      keepPlaces(who, rows);
+      setCollections(rows);
     } catch (error) {
+      if (mine !== readNo.current) return;
       console.error('Failed to load collections:', error);
-      setLoadFailed(true);
-      toast.error('Failed to load collections');
+      if (!keptFor(who)) {
+        setLoadFailed(true);
+        toast.error('Failed to load collections');
+      }
     } finally {
-      setLoading(false);
+      if (mine === readNo.current) setLoading(false);
     }
   };
 
   // The platform Search finds what the query names; the picker shows those it lists, in its order.
   const found = useSearchChoices(searchQuery, PICKED_TYPES);
-  const filteredCollections = useMemo(
-    () => inFoundOrder(collections, found, c => String(c.id)),
-    [collections, found],
-  );
+  const filteredCollections = useMemo(() => {
+    if (!searchQuery.trim()) return collections;
+    return inFoundOrder(collections, found ?? [], c => String(c.id));
+  }, [collections, found, searchQuery]);
 
   // Toggle selection
   const toggleSelection = (collectionId: string) => {
@@ -194,6 +216,7 @@ export function CollectionPicker({
           <input
             type="text"
             placeholder="Search collections..."
+            aria-label="Search collections"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -228,6 +251,8 @@ export function CollectionPicker({
                 return (
                   <button
                     key={collection.id}
+                    role="checkbox"
+                    aria-checked={isSelected ? true : isSome ? 'mixed' : false}
                     data-membership={isSelected ? 'all' : isSome ? 'some' : 'none'}
                     title={isSome ? 'Some of the selected artifacts are in this collection' : undefined}
                     onClick={() => toggleSelection(collection.id)}
@@ -351,7 +376,7 @@ export function CollectionPicker({
                     : 'bg-blue-600 text-white hover:bg-blue-700'
                 }`}
               >
-                {multiple ? `Select ${selected.size > 0 ? `(${selected.size})` : ''}` : 'Select'}
+                {confirmLabel ?? (multiple ? `Select ${selected.size > 0 ? `(${selected.size})` : ''}` : 'Select')}
               </button>
             </div>
           </div>

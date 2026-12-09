@@ -312,9 +312,8 @@
       document.getElementById('headerTitle').textContent = ctx.title || 'Key';
 
       const collections = Array.isArray(ctx.collections) ? ctx.collections : [];
-      const titles = ctx.collection_titles || {};
-      document.getElementById('keyScope').textContent =
-        collections.length ? collections.map((id) => titles[id] || id).join('\n') : '—';
+      document.getElementById('keyScope').textContent = collections.length ? collections.join('\n') : '—';
+      nameScope(collections);
       const actions = Array.isArray(ctx.actions) ? ctx.actions : [];
       document.getElementById('keyAccess').textContent = actions.length ? actions.join(', ') : '—';
       document.getElementById('keyAgent').textContent = ctx.agent || (issued ? 'none: your own key' : '—');
@@ -350,10 +349,23 @@
       return new Date(Date.now() + d * 86400000).toISOString();
     }
 
-    async function issue(name, collections, collectionTitles, actions, days, agent) {
+    // The collections a Key reaches, named as the person sees them now, read in their own session
+    // (`describe_items`) each time it opens: the Key keeps no copy of a title, so a renamed
+    // collection shows its new title, and one the person cannot read shows its id.
+    async function nameScope(collections) {
+      if (!collections.length) return;
+      try {
+        const res = await sendRpc('tools/call', { name: 'describe_items', arguments: { ids: collections } });
+        const items = JSON.parse(res?.content?.[0]?.text || '{}').items || {};
+        document.getElementById('keyScope').textContent =
+          collections.map((id) => (items[id] && items[id].title) || id).join('\n');
+      } catch { /* the ids stay */ }
+    }
+
+    async function issue(name, collections, actions, days, agent) {
       const result = await sendRpc('tools/call', {
         name: 'create_api_key',
-        arguments: { content_type: 'application/vnd.agience.key+json', name, collections, collection_titles: collectionTitles || {}, actions,
+        arguments: { content_type: 'application/vnd.agience.key+json', name, collections, actions,
                      expires_at: expiryIn(days), ...(agent ? { agent } : {}) }
       });
       const resultText = result?.content?.[0]?.text;
@@ -376,7 +388,6 @@
       setWorking(true);
       try {
         await issue(artifactContext.title || 'Key', collections,
-                    Object.fromEntries(picked.filter((c) => c.title).map((c) => [c.id, c.title])),
                     ACCESS[document.getElementById('inputAccess').value] || ACCESS.viewer,
                     document.getElementById('inputDays').value,
                     document.getElementById('inputAgent').value.trim());
@@ -396,7 +407,7 @@
         await sendRpc('tools/call', { name: 'delete_api_key', arguments: {} });
         archived = true;
         render();
-        await issue(ctx.title || 'Key', ctx.collections || [], ctx.collection_titles, ctx.actions || [],
+        await issue(ctx.title || 'Key', ctx.collections || [], ctx.actions || [],
                     document.getElementById('inputDays').value, ctx.agent);
       } catch (err) {
         showError(err.message || 'Failed to rotate key.');

@@ -118,28 +118,46 @@ export interface OriginPreview {
   preview: string
 }
 
-/** A parent as Origin holds it: its id, who made it and on what day. */
-export function describeParent(p: OriginPreview, id: string): string {
+/** Who reads Origin's preview: their id, and their display name, which is how Origin names a maker. */
+export interface PreviewReader { id?: string | null; name?: string | null }
+
+/** `n` and its noun, plural unless n is 1. */
+function counted(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`
+}
+
+/** Who made an item, in words: "you" when it is the reader. */
+function maker(creator: string | undefined, reader?: PreviewReader): string {
+  if (creator && reader?.name && creator === reader.name) return 'you'
+  return creator || 'someone'
+}
+
+/** A parent as Origin holds it: by the title the store gives it, else its id, who made it and on
+ *  what day. */
+export function describeParent(p: OriginPreview, id: string, title?: string, reader?: PreviewReader): string {
+  if (title) return title
   const d = (p.parent_details || []).find((x) => x.id === id)
   if (!d) return id
   const day = d.created_at ? d.created_at.slice(0, 10) : 'an unknown day'
-  return `${id} (made by ${d.creator || 'someone'} on ${day})`
+  return `${id} (made by ${maker(d.creator, reader)} on ${day})`
 }
 
-/** A grantee in Origin's preview, in words: an invite, or a person by name where Origin has one. */
-export function describeGrantee(g: OriginPreview['grantees'][number]): string {
+/** A grantee in Origin's preview, in words: an invite, the reader as You, or a person by name
+ *  where Origin has one. */
+export function describeGrantee(g: OriginPreview['grantees'][number], reader?: PreviewReader): string {
   if (g.grantee_type === 'invite') return 'an invite'
-  const id = g.grantee_id.slice(0, 8)
-  return g.grantee_name ? `${g.grantee_name} (${id})` : `Someone (${id})`
+  if (reader?.id && g.grantee_id === reader.id) return 'You'
+  return g.grantee_name || `Someone (${g.grantee_id.slice(0, 8)})`
 }
 
-/** The item itself as Origin holds it, in words. */
-export function describeItem(p: OriginPreview): string {
+/** The item itself as Origin holds it, in words: by the title the store gives it, else its id. */
+export function describeItem(p: OriginPreview, title?: string, reader?: PreviewReader): string {
   const d = p.resource_detail
-  if (!d) return p.resource_id
+  const named = title ? `“${title}”` : p.resource_id
+  if (!d) return named
   const day = d.created_at ? d.created_at.slice(0, 10) : 'an unknown day'
-  return `${d.id}, made by ${d.creator || 'someone'} on ${day}, with ${d.members} members and `
-    + `${d.grantees} grants`
+  return `${named}, made by ${maker(d.creator, reader)} on ${day}, with ${counted(d.members, 'member')} `
+    + `and ${counted(d.grantees, 'grant')}`
 }
 
 export async function previewAtOrigin(resourceId: string): Promise<OriginPreview> {

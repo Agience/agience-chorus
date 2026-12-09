@@ -39,15 +39,4 @@ describe('a drop on a workspace tab', () => {
     expect(onDropOnTab).toHaveBeenCalledWith('ws-2', ['card-1', 'card-2']);
     expect(onDropWorkspace).not.toHaveBeenCalled();
   });
-
-  it('a right-click on a tab asks to delete that workspace (BUG-039)', () => {
-    const onDeleteWorkspace = vi.fn();
-    render(
-      <BrowserHeader activeSource={null} onToggleFilters={() => {}} filtersOpen={false} hasActiveFilter={false}
-                     activeFilter="all" viewMode="grid" onViewModeChange={() => {}}
-                     onDeleteWorkspace={onDeleteWorkspace} />,
-    );
-    fireEvent.contextMenu(screen.getByRole('tab', { name: 'Agience' }));
-    expect(onDeleteWorkspace).toHaveBeenCalledWith('ws-2');
-  });
 });

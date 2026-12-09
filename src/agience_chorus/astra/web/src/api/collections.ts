@@ -1,6 +1,6 @@
 // api/collections.ts
 
-import { get, getList, post, postList, del } from './api';
+import { get, post } from './api';
 import { sameKeys } from '@/display-state/lists';
 import {
   changeGrant, listGrantsAtOrigin, makeGrant, revokeGrant, type GrantInput,
@@ -10,7 +10,8 @@ import { COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE } from '@/utils/content
 import { subscribeEvents, type BusEvent } from './events';
 import { completeFromFeed } from './feedArtifact';
 import { withMarks } from './marks';
-import { namedCreate, updateArtifact } from './artifacts';
+import { deleteArtifact, getArtifact, namedCreate, removeFromContainer, updateArtifact } from './artifacts';
+import { coreBatch, coreChildren, coreMemberships, coreVisible } from './core';
 import { safeParseArtifactContext, stringifyArtifactContext } from '@/utils/artifactContext';
 import {
   CollectionResponse,
@@ -39,21 +40,14 @@ export async function listCollections(action: string = 'read',
                                       contentType: string = COLLECTION_CONTENT_TYPE): Promise<CollectionResponse[]> {
   // `encodeURIComponent`, not `URLSearchParams`: the latter is form-encoding and would be a
   // different encoder over the same values. This keeps the bytes on the wire identical.
-  const scope = action === 'read' ? '' : `&action=${encodeURIComponent(action)}`;
-  // Each `name` is the title Mantle shows it by.
-  return withMarks(getList<CollectionResponse>(
-    `/artifacts/visible?content_type=${encodeURIComponent(contentType)}${scope}`,
-  ), contentType);
+  return withMarks(coreVisible([contentType], action) as unknown as Promise<CollectionResponse[]>, contentType);
 }
 
 // Every artifact of any of `contentTypes` the caller may do `action` to, in one answer from
 // Mantle, each once and named by the title Mantle shows it by: what a picker offers for an
 // argument that names an artifact of those types.
 export function listVisibleOfTypes(contentTypes: string[], action: string = 'read'): Promise<ArtifactResponse[]> {
-  const scope = action === 'read' ? '' : `&action=${encodeURIComponent(action)}`;
-  return getList(
-    `/artifacts/visible?content_type=${contentTypes.map(encodeURIComponent).join('&content_type=')}${scope}`,
-  );
+  return coreVisible(contentTypes, action);
 }
 
 // Every collection and workspace the caller may do `action` to, in one listing, each with the
@@ -65,7 +59,7 @@ export function listPlaces(action: string = 'create'): Promise<CollectionRespons
 
 // get a single collection
 export async function getCollection(id: string, _grantKey?: string): Promise<CollectionResponse> {
-  return get<CollectionResponse>(`/artifacts/${id}`);
+  return getArtifact(id) as unknown as Promise<CollectionResponse>;
 }
 
 
@@ -96,14 +90,14 @@ export async function updateCollection(
   // A rename sets the context's title too, which is what cards and pickers show. The whole client
   // context is sent: an update replaces the client's keys, so it is read first.
   if (input.name === undefined) return updateArtifact<CollectionResponse>(id, input);
-  const current = await get<CollectionResponse>(`/artifacts/${id}`);
+  const current = await getArtifact(id);
   const context = stringifyArtifactContext({ ...safeParseArtifactContext(current.context), title: input.name });
   return updateArtifact<CollectionResponse>(id, { ...input, context });
 }
 
 // delete collection
 export function deleteCollection(id: string): Promise<void> {
-  return del(`/artifacts/${id}`);
+  return deleteArtifact(id);
 }
 
 /** The grants on a resource (B-5087). Mantle lists them to an admin of the resource, and each row
@@ -170,6 +164,13 @@ export function roleNamed(actions: string[], roles: Role[]): string | null {
   return match ? shownRole(match.name) : null;
 }
 
+/** The grant change that gives a member exactly `role`: every action any listed role names is
+ *  set on or off, so nothing the member held beyond the role stays. */
+export function roleChange(role: Role, roles: Role[]): GrantUpdate {
+  const known = [...new Set(roles.flatMap((r) => r.actions))];
+  return Object.fromEntries(known.map((a) => [`can_${a}`, role.actions.includes(a)])) as GrantUpdate;
+}
+
 export function createGrant(
   collectionId: string,
   input: Omit<GrantCreate, 'resource_id'>
@@ -196,7 +197,7 @@ export function getGrant(grantId: string): Promise<GrantResponse> {
 
 // artifacts
 export function listCollectionArtifacts(collectionId: string): Promise<ArtifactResponse[]> {
-  return getList<ArtifactResponse>(`/artifacts/${encodeURIComponent(collectionId)}/children`);
+  return coreChildren(collectionId);
 }
 
 export const getCollectionArtifacts = listCollectionArtifacts;
@@ -241,9 +242,8 @@ export interface ViewMembers { live: ArtifactResponse[]; archived: ArtifactRespo
 
 export async function readViewMembers(containerId: string): Promise<ViewMembers> {
   const [live, archived] = await Promise.all([
-    getList<ArtifactResponse>(`/artifacts/${encodeURIComponent(containerId)}/children`),
-    getList<ArtifactResponse>(`/artifacts/${encodeURIComponent(containerId)}/children`,
-      { params: { state: 'archived' } }),
+    coreChildren(containerId),
+    coreChildren(containerId, 'archived'),
   ]);
   return { live, archived };
 }
@@ -266,15 +266,19 @@ export function withChange(members: ViewMembers, change: { id: string; state?: s
 }
 
 /** The members with the live list's artifacts merged in by id, or null when the list holds a
- *  different set of live members (one came or went), which only a new read can answer. */
-export function withLive(members: ViewMembers, list: { id?: string }[]): ViewMembers | null {
+ *  different set of live members (one came or went) or one of them changed state (an archive in
+ *  place), which only a new read can answer: the archived members are counted from it. */
+export function withLive(members: ViewMembers, list: { id?: string; state?: string }[]): ViewMembers | null {
   if (!sameKeys(members.live.map(m => String(m.id)), list.map(a => String(a.id)))) return null;
   const byId = new Map(list.map(a => [String(a.id), a]));
+  if (members.live.some(m => { const s = byId.get(String(m.id))?.state; return s !== undefined && s !== m.state; })) {
+    return null;
+  }
   return { live: members.live.map(m => ({ ...m, ...byId.get(String(m.id)) }) as ArtifactResponse), archived: members.archived };
 }
 
 export function getCollectionArtifact(_collectionId: string, rootId: string, _grantKey?: string): Promise<ArtifactResponse> {
-  return get(`/artifacts/${rootId}`);
+  return getArtifact(rootId);
 }
 
 export function getCollectionArtifactContentUrl(
@@ -286,25 +290,14 @@ export function getCollectionArtifactContentUrl(
 }
 
 export function removeArtifactFromCollection(collectionId: string, rootId: string): Promise<RemoveResult> {
-  // ⛑ `DELETE /artifacts/{container_id}/children/{artifact_id}` since 2026-08-26 (audit
-  // M2 + M4). It was `POST /artifacts/{artifact_id}/remove` with the container in the BODY --
-  // the inverse of every other two-id operation, and the reason the verb could not simply
-  // change: `DELETE` with a request body has no defined semantics in HTTP and
-  // intermediaries may drop it. Moving the container into the PATH is what makes the
-  // bodyless `DELETE` possible, so the two moved together.
-  return del(`/artifacts/${encodeURIComponent(collectionId)}/children/${encodeURIComponent(rootId)}`);
+  return removeFromContainer(collectionId, rootId);
 }
 
 // batch fetch multiple artifacts across all accessible collections (global search)
 export async function getCollectionArtifactsBatchGlobal(
   rootIds: string[]
 ): Promise<ArtifactResponse[]> {
-  // ⛑ `postList`, not a raw `post` reading `res.artifacts`. That key was retired when
-  // `/artifacts/batch` moved to the one page shape, so the read returned `undefined` and
-  // `?? []` turned it into an empty list — this search found nothing and said nothing.
-  // `include_archived`: these are ids a search returned, and a search of the archived segment
-  // returns archived ones; without it the batch skipped them and the search showed nothing.
-  return postList<ArtifactResponse>('/artifacts/batch', { artifact_ids: rootIds, include_archived: true });
+  return coreBatch(rootIds);
 }
 
 // === Real-time collection events (WebSocket) ===
@@ -407,5 +400,5 @@ export interface MembershipChange {
 
 /** Ask Mantle where `artifactIds` are held, making `change` first when one is given. */
 export function changeMemberships(artifactIds: string[], change: MembershipChange = {}): Promise<Memberships> {
-  return post('/artifacts/memberships', { artifact_ids: artifactIds, ...change });
+  return coreMemberships<Memberships>({ artifact_ids: artifactIds, ...change });
 }

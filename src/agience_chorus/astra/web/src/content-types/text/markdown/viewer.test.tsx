@@ -131,7 +131,7 @@ describe('MarkdownCardViewer', () => {
     state: 'live' as const,
   };
 
-  it('saves through write_document with the pasted range (FR-044)', async () => {
+  it('saves with the pasted range, for its authorship record (FR-044)', async () => {
     const version = { etag: '"v1"' };
     render(<MarkdownCardViewer artifact={md} state="edit" version={version} />);
     // A typed line, then a pasted one: only the pasted characters are in the range.

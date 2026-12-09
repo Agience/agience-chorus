@@ -12,7 +12,7 @@ vi.mock('../api', () => {
   };
 });
 
-import { get, getList, post, postList, patch, del, put } from '../api';
+import { get, getList, post, patch, del, put } from '../api';
 import {
   listCollections,
   createCollection,
@@ -31,82 +31,100 @@ import {
   getCollectionArtifactsBatchGlobal,
 } from '../collections';
 
+const COLLECTION = 'application/vnd.agience.collection+json';
+
+/** A node as /core answers it. */
+const node = (id, context = {}, extra = {}) => ({
+  id, content_type: COLLECTION, created_at: 1, updated_at: 2, context, ...extra,
+});
+
+/** Answer each `get` by its URL: the listing from /core, the marks from Crystal. */
+function answerGets(byUrl) {
+  get.mockImplementation(async (url) => {
+    for (const [prefix, body] of Object.entries(byUrl)) if (url.startsWith(prefix)) return body;
+    return {};
+  });
+}
+
 describe('api/collections', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     localStorage.removeItem('access_token');
   });
 
   // Collections CRUD
-  it('listCollections filters /artifacts/visible by collection content_type', async () => {
-    getList.mockResolvedValueOnce([{ id: 'c1', name: 'Collection' }]);
+  it('listCollections filters /core/visible by collection content_type', async () => {
+    answerGets({ '/core/visible': { items: [node('c1', { title: 'Collection' })] } });
     const res = await listCollections();
-    expect(getList).toHaveBeenCalledWith('/artifacts/visible?content_type=application%2Fvnd.agience.collection%2Bjson');
-    expect(res).toEqual([{ id: 'c1', name: 'Collection' }]);
+    expect(get).toHaveBeenCalledWith('/core/visible?content_type=application%2Fvnd.agience.collection%2Bjson&action=read');
+    expect(res.map((c) => [c.id, c.name])).toEqual([['c1', 'Collection']]);
   });
 
   it('listCollections lays the marks Crystal declares over the listing by id', async () => {
-    getList.mockResolvedValueOnce([{ id: 'c1', name: 'Notes' }, { id: 'c2', name: 'Notes' }]);
-    get.mockResolvedValueOnce({ marks: { c1: { name_shared: true, place_yours: true }, c2: { name_shared: true } } });
+    answerGets({
+      '/core/visible': { items: [node('c1', { title: 'Notes' }), node('c2', { title: 'Notes' })] },
+      '/marks': { marks: { c1: { name_shared: true, place_yours: true }, c2: { name_shared: true } } },
+    });
     const res = await listCollections();
     expect(get).toHaveBeenCalledWith('/marks?content_type=application%2Fvnd.agience.collection%2Bjson');
-    expect(res).toEqual([{ id: 'c1', name: 'Notes', name_shared: true, place_yours: true },
-      { id: 'c2', name: 'Notes', name_shared: true }]);
+    expect(res[0]).toMatchObject({ id: 'c1', name: 'Notes', name_shared: true, place_yours: true });
+    expect(res[1]).toMatchObject({ id: 'c2', name: 'Notes', name_shared: true });
+    expect(res[1].place_yours).toBeUndefined();
   });
 
-  it('listCollections("create") requests only assignable collections via &action=create', async () => {
-    getList.mockResolvedValueOnce([{ id: 'c1', name: 'Mine' }]);
+  it('listCollections("create") requests only assignable collections via action=create', async () => {
+    answerGets({ '/core/visible': { items: [node('c1', { title: 'Mine' })] } });
     await listCollections('create');
-    expect(getList).toHaveBeenCalledWith('/artifacts/visible?content_type=application%2Fvnd.agience.collection%2Bjson&action=create');
+    expect(get).toHaveBeenCalledWith('/core/visible?content_type=application%2Fvnd.agience.collection%2Bjson&action=create');
   });
 
-  it('createCollection has Crystal name it, then makes it at /artifacts', async () => {
+  it('createCollection has Crystal name it, then makes it at /core/nodes', async () => {
     const body = {
-      name: 'New', description: 'D', content_type: 'application/vnd.agience.collection+json',
-      context: JSON.stringify({ content_type: 'application/vnd.agience.collection+json', title: 'New' }),
+      name: 'New', description: 'D', content_type: COLLECTION,
+      context: JSON.stringify({ content_type: COLLECTION, title: 'New' }),
     };
-    post.mockResolvedValueOnce(body).mockResolvedValueOnce({ id: 'c-new', name: 'New', description: 'D' });
+    post.mockResolvedValueOnce(body).mockResolvedValueOnce(node('c-new', { title: 'New', description: 'D' }));
     const res = await createCollection({ name: 'New', description: 'D' });
     expect(post).toHaveBeenNthCalledWith(1, '/types/name', body);
-    expect(post).toHaveBeenNthCalledWith(2, '/artifacts', { ...body, create_key: expect.any(String) });
-    expect(res.id).toBe('c-new');
+    expect(post).toHaveBeenNthCalledWith(2, '/core/nodes', {
+      parent: null, content_type: COLLECTION, context: { content_type: COLLECTION, title: 'New' }, content: null,
+    });
+    expect(res).toMatchObject({ id: 'c-new', name: 'New', description: 'D' });
   });
 
-  it('getCollection calls GET /artifacts/:id', async () => {
-    get.mockResolvedValueOnce({ id: 'c1', name: 'Test' });
+  it('getCollection reads /core/nodes/:id', async () => {
+    get.mockResolvedValueOnce(node('c1', { title: 'Test' }));
     const res = await getCollection('c1');
-    expect(get).toHaveBeenCalledWith('/artifacts/c1');
-    expect(res.id).toBe('c1');
+    expect(get).toHaveBeenCalledWith('/core/nodes/c1');
+    expect(res).toMatchObject({ id: 'c1', name: 'Test' });
   });
 
   it('getCollection accepts a grant key argument but does not use it', async () => {
-    get.mockResolvedValueOnce({ id: 'c1', name: 'Test' });
+    get.mockResolvedValueOnce(node('c1', { title: 'Test' }));
     await getCollection('c1', 'k-abc');
-    expect(get).toHaveBeenCalledWith('/artifacts/c1');
+    expect(get).toHaveBeenCalledWith('/core/nodes/c1');
   });
 
-  it('updateCollection renames through PATCH /artifacts/:id, title and name together', async () => {
-    get.mockResolvedValueOnce({ id: 'c1', name: 'Old', context: { title: 'Old', tags: ['t'] } });
-    patch.mockResolvedValueOnce({ id: 'c1', name: 'Updated', context: { title: 'Updated', tags: ['t'] } });
+  it('updateCollection renames through PUT /core/nodes/:id, keeping the rest of the context', async () => {
+    get.mockResolvedValueOnce(node('c1', { title: 'Old', tags: ['t'] }));
+    put.mockResolvedValueOnce(node('c1', { title: 'Updated', tags: ['t'] }));
     const res = await updateCollection('c1', { name: 'Updated' });
-    expect(patch).toHaveBeenCalledWith('/artifacts/c1', {
-      name: 'Updated', context: JSON.stringify({ title: 'Updated', tags: ['t'] }),
-    });
+    expect(put).toHaveBeenCalledWith('/core/nodes/c1', { context: { title: 'Updated', tags: ['t'] }, content: null });
     expect(res.name).toBe('Updated');
   });
 
   // 2026-10-23, a tester: a collection made as a card has a title and no name, and the picker
   // showed it blank.
   it('a listed collection keeps the name Mantle answers', async () => {
-    getList.mockResolvedValueOnce([{ id: 'c2', name: 'REG-COL', context: { title: 'REG-COL' } }]);
+    answerGets({ '/core/visible': { items: [node('c2', { title: 'REG-COL' })] } });
     const [c] = await listCollections('create');
     expect(c.name).toBe('REG-COL');
   });
 
-  it('deleteCollection calls DELETE /artifacts/:id', async () => {
+  it('deleteCollection calls DELETE /core/nodes/:id', async () => {
     del.mockResolvedValueOnce(undefined);
     await deleteCollection('c1');
-    expect(del).toHaveBeenCalledWith('/artifacts/c1');
+    expect(del).toHaveBeenCalledWith('/core/nodes/c1');
   });
 
   // Grants CRUD
@@ -158,18 +176,18 @@ describe('api/collections', () => {
   });
 
   // Collection artifacts
-  it('listCollectionArtifacts calls GET /artifacts/{id}/children', async () => {
-    getList.mockResolvedValueOnce([{ id: 'v1', root_id: 'r1' }]);
+  it('listCollectionArtifacts lists the members on the core', async () => {
+    get.mockResolvedValueOnce({ items: [node('v1')], next: null });
     const res = await listCollectionArtifacts('c1');
-    expect(getList).toHaveBeenCalledWith('/artifacts/c1/children');
-    expect(res).toEqual([{ id: 'v1', root_id: 'r1' }]);
+    expect(get).toHaveBeenCalledWith('/core/nodes/c1/children', { params: { after: '', limit: expect.any(Number) } });
+    expect(res.map((a) => a.id)).toEqual(['v1']);
   });
 
-  it('getCollectionArtifact calls GET /artifacts/:rootId', async () => {
-    get.mockResolvedValueOnce({ id: 'v1', root_id: 'r1', content: 'test' });
+  it('getCollectionArtifact reads /core/nodes/:rootId', async () => {
+    get.mockResolvedValueOnce(node('r1', {}, { content: 'test' }));
     const res = await getCollectionArtifact('c1', 'r1');
-    expect(get).toHaveBeenCalledWith('/artifacts/r1');
-    expect(res.root_id).toBe('r1');
+    expect(get).toHaveBeenCalledWith('/core/nodes/r1');
+    expect(res).toMatchObject({ root_id: 'r1', content: 'test' });
   });
 
   it('getCollectionArtifactContentUrl calls GET /artifacts/:rootId/content-url', async () => {
@@ -179,30 +197,23 @@ describe('api/collections', () => {
     expect(res.url).toBe('https://cdn.example/file.pdf');
   });
 
-  // ⛑ Audit M2 + M4, 2026-08-26: the container moved into the PATH and the verb became
-  // DELETE, together. `DELETE` alone would have meant `DELETE` with a request body, which HTTP
-  // gives no defined semantics and intermediaries may drop -- worse than the POST it replaced.
-  it('removeArtifactFromCollection calls DELETE /artifacts/:containerId/children/:rootId', async () => {
-    del.mockResolvedValueOnce(undefined);
+  // Both ids are in the path, so the DELETE carries no body.
+  it('removeArtifactFromCollection calls DELETE /core/nodes/:containerId/children/:rootId', async () => {
+    del.mockResolvedValueOnce({ id: 'r1', removed: true, container_id: 'c1', archived: false });
     await removeArtifactFromCollection('c1', 'r1');
-    expect(del).toHaveBeenCalledWith('/artifacts/c1/children/r1');
+    expect(del).toHaveBeenCalledWith('/core/nodes/c1/children/r1');
   });
 
   // Batch fetch
-  it('getCollectionArtifactsBatchGlobal POSTs to /artifacts/batch (no collection scoping)', async () => {
-    // ⛑ `postList` since 2026-08-26. This used to call `post` directly and read
-    // `res.artifacts` -- a key retired when `/artifacts/batch` moved to the
-    // `{ items, total, has_more }` page shape, so the read returned `undefined` and `?? []` made
-    // this search silently find nothing. `postList` owns the unwrapping.
-    postList.mockResolvedValueOnce([{ id: 'v3', root_id: 'r3', content: 'C' }]);
+  it('getCollectionArtifactsBatchGlobal POSTs the ids to /core/batch (no collection scoping)', async () => {
+    post.mockResolvedValueOnce({ items: [node('r3', {}, { content: 'C' })] });
     const res = await getCollectionArtifactsBatchGlobal(['r3']);
-    // `include_archived`: a search of the archived segment returns archived ids.
-    expect(postList).toHaveBeenCalledWith('/artifacts/batch', { artifact_ids: ['r3'], include_archived: true });
-    expect(res[0].root_id).toBe('r3');
+    expect(post).toHaveBeenCalledWith('/core/batch', { ids: ['r3'] });
+    expect(res[0]).toMatchObject({ root_id: 'r3', content: 'C' });
   });
 
-  it('getCollectionArtifactsBatchGlobal returns empty array on empty artifacts key', async () => {
-    postList.mockResolvedValueOnce([]);
+  it('getCollectionArtifactsBatchGlobal answers an empty list when the core finds none', async () => {
+    post.mockResolvedValueOnce({ items: [] });
     const res = await getCollectionArtifactsBatchGlobal(['r99']);
     expect(res).toEqual([]);
   });

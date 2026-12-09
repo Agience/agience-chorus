@@ -6,10 +6,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
-vi.mock('../../../api/api', () => ({ get: vi.fn(), getList: vi.fn(() => Promise.resolve([])),
+vi.mock('../../../api/api', () => ({ get: vi.fn(() => Promise.resolve({ items: [], next: null })), getList: vi.fn(),
   post: vi.fn(() => Promise.resolve({})), postList: vi.fn(), patch: vi.fn(), del: vi.fn(), put: vi.fn() }));
 
-import { getList, post } from '../../../api/api';
+import { get, post } from '../../../api/api';
 import { runView } from '../../../api/collections';
 import FilterChips from '../FilterChips';
 
@@ -27,15 +27,21 @@ describe('a container view', () => {
   });
 
   it('sends the live and archived members the person read, so a sealed state reaches the rules', async () => {
-    const live = { id: 'b2', context: '{"state":"closed"}' };
-    const gone = { id: 'b9', state: 'archived' };
-    vi.mocked(getList).mockImplementation((_url: string, config?: Record<string, unknown>) =>
-      Promise.resolve((config?.params as { state?: string } | undefined)?.state === 'archived' ? [gone] : [live]) as never);
+    const node = (id: string, extra: Record<string, unknown> = {}) => ({
+      id, content_type: 'text/markdown', created_at: 1, updated_at: 1, context: {}, ...extra });
+    const live = node('b2', { context: { state: 'closed' } });
+    const gone = node('b9', { state: 'archived' });
+    vi.mocked(get).mockImplementation((_url: string, config?: Record<string, unknown>) =>
+      Promise.resolve({ items: (config?.params as { state?: string } | undefined)?.state === 'archived' ? [gone] : [live],
+                        next: null }) as never);
     const choices = { apart: [], kinds: [], hidden_kinds: [], sort: 'recent' };
     await runView('c1', choices);
-    expect(getList).toHaveBeenCalledWith('/artifacts/c1/children');
-    expect(getList).toHaveBeenCalledWith('/artifacts/c1/children', { params: { state: 'archived' } });
-    expect(post).toHaveBeenLastCalledWith('/artifacts/c1/op/view', { ...choices, members: [live, gone] });
+    expect(get).toHaveBeenCalledWith('/core/nodes/c1/children', { params: { after: '', limit: expect.any(Number) } });
+    expect(get).toHaveBeenCalledWith('/core/nodes/c1/children',
+                                     { params: { after: '', limit: expect.any(Number), state: 'archived' } });
+    const sent = vi.mocked(post).mock.calls[vi.mocked(post).mock.calls.length - 1][1] as { members: Array<{ id: string; state?: string; context?: unknown }> };
+    expect(sent.members.map((m) => m.id)).toEqual(['b2', 'b9']);
+    expect(sent.members[1].state).toBe('archived');
   });
 
   it('offers the chips and kinds it returns, with their counts', () => {
