@@ -38,9 +38,9 @@ export interface UploadInitiateResponse {
   url: string;
 
   method: string; // The verb to use for `url` — "PUT".
-  key: string; // Content key in the store (internal use).
+  key: string | null; // Content key in the store (internal use); none on /core.
   artifact: Record<string, unknown>; // The created artifact object.
-  // Use GET /artifacts/{artifact_id}/content-url to obtain a signed URL for the file.
+  // GET /core/nodes/{id}/content-url names where the file is read from.
 }
 
 export interface UploadStatusUpdateRequest {

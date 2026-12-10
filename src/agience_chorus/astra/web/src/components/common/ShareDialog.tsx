@@ -7,7 +7,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { actionsOf, describeGrantee, describeItem, describeParent, previewAtOrigin, resendInviteAtOrigin, type OriginPreview } from '@/api/authority';
+import { actionsOf, describeGrantee, describeItem, describeParent, previewOf, resendInviteAtOrigin, type OriginPreview } from '@/api/authority';
 import { getArtifact } from '@/api/artifacts';
 import { createGrant, listRoles, roleChange, roleHint, roleNamed, shownRole, type Role } from '@/api/collections';
 import { safeParseArtifactContext } from '@/utils/artifactContext';
@@ -141,7 +141,7 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
   useEffect(() => {
     if (!open || typeof item !== 'object') return;
     let cancelled = false;
-    previewAtOrigin(workspaceId)
+    previewOf(workspaceId)
       .then(async (p) => {
         const names: Record<string, string> = {};
         for (const pid of p.parents ?? []) {
@@ -204,7 +204,7 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
     setPreview(null);
     setResendOf(grant);
     setPendingTo(to);
-    previewAtOrigin(grant.resource_id || workspaceId)
+    previewOf(grant.resource_id || workspaceId)
       .then(setPreview)
       .catch((err: unknown) => {
         setPendingTo(null);
@@ -233,7 +233,7 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
     setRouteMismatch(false);
     setPreview(null);
     setPendingTo(email.trim().toLowerCase());
-    previewAtOrigin(routeId)
+    previewOf(routeId)
       .then(setPreview)
       .catch((err: unknown) => {
         setPendingTo(null);

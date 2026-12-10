@@ -27,7 +27,7 @@ vi.mock('@/api/authority', async (orig) => ({
   describeItem: ((await orig()) as { describeItem: unknown }).describeItem,
   describeGrantee: ((await orig()) as { describeGrantee: unknown }).describeGrantee,
   resendInviteAtOrigin: vi.fn(),
-  previewAtOrigin: async (id: string) => ({ resource_id: id, parents: [], grantees: [], preview: 'D' }),
+  previewOf: async (id: string) => ({ resource_id: id, parents: [], grantees: [], preview: 'D' }),
 }));
 vi.mock('@/api/artifacts', () => ({
   getArtifact: vi.fn(async (id: string) => ({ id, context: JSON.stringify({

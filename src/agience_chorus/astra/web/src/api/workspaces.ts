@@ -13,7 +13,7 @@ import {
 } from './types/workspace';
 import { ArtifactResponse, ArtifactCreate, ArtifactUpdate } from './types/artifact';
 import { stringifyArtifactContext } from '@/utils/artifactContext';
-import { coreBatch, coreListing, coreMove, coreRead, coreRoots } from './core';
+import { asArtifact, coreBatch, coreListing, coreMove, coreRead, coreRoots, type CoreNode } from './core';
 
 // list all workspaces accessible to the caller, oldest first, from Mantle. Each `name` is the
 // title Mantle shows it by. The list takes no Crystal call, so a slow or refused Crystal never
@@ -167,28 +167,36 @@ import type {
   UploadStatusUpdateRequest,
 } from './types/upload';
 
-export function initiateUpload(
+const coreNode = (id: string) => `/core/nodes/${encodeURIComponent(id)}`;
+
+/** Make a file's artifact in the workspace on Mantle's /core, its upload pending; the answer
+ *  names where its bytes go. */
+export async function initiateUpload(
   workspaceId: string,
   input: UploadInitiateRequest
 ): Promise<UploadInitiateResponse> {
-  return post(`/artifacts/${workspaceId}/upload-initiate`, input);
+  const out = await post<Omit<UploadInitiateResponse, 'artifact'> & { artifact: CoreNode }>(
+    `${coreNode(workspaceId)}/uploads`, input);
+  return { ...out, artifact: asArtifact(out.artifact) as unknown as Record<string, unknown> };
 }
 
-export function updateUploadStatus(
+/** Record an upload's state on /core; progress alone is kept on this page only. */
+export async function updateUploadStatus(
   _workspaceId: string,
   uploadId: string,
   input: UploadStatusUpdateRequest
 ): Promise<ArtifactResponse> {
-  return patch(`/artifacts/${uploadId}/upload-status`, input);
+  return asArtifact(await patch<CoreNode>(`${coreNode(uploadId)}/upload`,
+    { status: input.status, progress: input.progress }));
 }
 
 
-// Get signed content URL for an artifact's file
+/** Where an artifact's file is read from: a path on Mantle, never a signed link. */
 export function getArtifactContentUrl(
   _workspaceId: string,
   artifactId: string,
 ): Promise<{ url: string; expires_in: number | null; filename?: string }> {
-  return get(`/artifacts/${artifactId}/content-url`);
+  return get(`${coreNode(artifactId)}/content-url`);
 }
 
 

@@ -592,18 +592,27 @@ async def _workflow_runs_to(client: httpx.AsyncClient, artifact_id: str, headers
     return runs_to
 
 
+async def _container_of(client: httpx.AsyncClient, artifact_id: str, headers: dict) -> str:
+    """The container `artifact_id` was made in, as Mantle shows it to the caller, or ""."""
+    resp = await client.get(artifact_url(MANTLE_URI, artifact_id), headers=headers)
+    return str((resp.json() or {}).get("collection_id") or "") if resp.status_code == 200 else ""
+
+
 async def _runs_container(client: httpx.AsyncClient, workflow_id: str, ctx: dict, workspace_id: str,
                           save: bool = True) -> str:
     """Where a workflow's Run cards go: its own Runs collection (`context.runs_to`), made on its first
-    run, so the workspace does not fill with runs. A caller that cannot make one (a timer's key,
-    which creates nothing top-level) records into the workspace instead."""
+    run in the workspace the workflow is in (`workspace_id`, else the workflow's own container), so
+    the workspace shows one Runs collection and does not fill with runs. A caller that cannot make
+    one (a timer's key, which creates nothing top-level) records into the workspace instead."""
     if ctx.get("runs_to"):
         return str(ctx["runs_to"])
     try:
         headers = _require_user_headers()
+        home = workspace_id or await _container_of(client, workflow_id, headers)
         made = await client.post(f"{MANTLE_URI}/artifacts", headers=headers, json={
             "content_type": "application/vnd.agience.collection+json",
-            "name": f"Runs — {ctx.get('title') or 'workflow'}"})
+            "name": f"Runs — {ctx.get('title') or 'workflow'}",
+            **({"container_id": home} if home else {})})
         if made.status_code < 400:
             runs_to = made.json().get("id")
             ctx["runs_to"] = runs_to
@@ -1904,7 +1913,8 @@ async def workflow_catalog(workflow_id: str, context: Optional[dict] = None) -> 
             ctx = _ctx_of(m)
             group = "platform" if oid in platform else ("mine" if str(m.get("created_by")) == str(me) else "shared")
             operators.append({"id": oid, "slug": platform.get(oid, ""), "group": group,
-                              "title": ctx.get("title") or m.get("name") or "Operator",
+                              # Empty when sealed from Lumen: the person's view reads it (B-7093).
+                              "title": ctx.get("title") or m.get("name") or "",
                               "description": (ctx.get("description") or m.get("description") or "")[:300],
                               "input_schema": ctx.get("input_schema") or {}})
         operators.sort(key=lambda o: ({"platform": 0, "mine": 1, "shared": 2}[o["group"]], o["title"].lower()))

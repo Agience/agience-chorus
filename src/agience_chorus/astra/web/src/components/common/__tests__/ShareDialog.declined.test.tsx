@@ -25,7 +25,7 @@ vi.mock('@/api/authority', async (orig) => ({
   describeItem: ((await orig()) as { describeItem: unknown }).describeItem,
   describeGrantee: ((await orig()) as { describeGrantee: unknown }).describeGrantee,
   resendInviteAtOrigin: vi.fn(),
-  previewAtOrigin: async (id: string) => ({ resource_id: id, parents: [], grantees: [],
+  previewOf: async (id: string) => ({ resource_id: id, parents: [], grantees: [],
                                             preview: 'D' }),
 }));
 // FR-030: the dialog names the item from the store by its id.

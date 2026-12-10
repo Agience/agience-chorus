@@ -164,10 +164,10 @@ describe('api/workspaces', () => {
     expect(put).toHaveBeenCalledWith('/core/nodes/w1/children/order', { ids: ['a'] });
   });
 
-  it('getArtifactContentUrl calls GET /artifacts/:id/content-url', async () => {
+  it('getArtifactContentUrl calls GET /core/nodes/:id/content-url', async () => {
     get.mockResolvedValueOnce({ url: 'https://cdn', expires_in: 300 });
     const res = await getArtifactContentUrl('w1', 'c1');
-    expect(get).toHaveBeenCalledWith('/artifacts/c1/content-url');
+    expect(get).toHaveBeenCalledWith('/core/nodes/c1/content-url');
     expect(res.expires_in).toBe(300);
   });
 

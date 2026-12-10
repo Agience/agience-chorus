@@ -13,6 +13,17 @@ describe('workspaceLabels: same-name workspaces can be told apart', () => {
     expect(labels.get('b')).toBe('Pilot');
   });
 
+  it('lists a workspace with no name as "Untitled", so no tab is blank', () => {
+    const labels = workspaceLabels([
+      { id: 'a', name: '', created_time: '2026-11-01T10:00:00' },
+      { id: 'b', created_time: '2026-11-02T10:00:00' },
+      { id: 'c', name: '   ', created_time: '2026-11-03T10:00:00', label_at: 'day' },
+    ], NOW);
+    expect(labels.get('a')).toBe('Untitled');
+    expect(labels.get('b')).toBe('Untitled');
+    expect(labels.get('c')).toBe('Untitled · 3 Nov');
+  });
+
   it('adds the day made where Mantle marks the day', () => {
     expect(workspaceLabel({ id: 'a', name: 'Notes', created_time: '2026-11-01T10:00:00', label_at: 'day' }, NOW))
       .toBe('Notes · 1 Nov');

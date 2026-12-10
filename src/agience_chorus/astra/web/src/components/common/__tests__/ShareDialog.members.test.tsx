@@ -33,7 +33,7 @@ vi.mock('@/api/authority', async (orig) => ({
   resendInviteAtOrigin: (...a: unknown[]) => resendAtOriginMock(...a),
   // Origin's preview, which every make names and the owner confirms (review 15). It answers a
   // moment later, as a call to Origin does, so Confirm is disabled until it arrives.
-  previewAtOrigin: async (id: string) => {
+  previewOf: async (id: string) => {
     await new Promise((r) => setTimeout(r, 50));
     return { resource_id: id, parents: [], grantees: [], preview: 'D' };
   },

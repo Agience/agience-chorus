@@ -12,8 +12,10 @@ import { formatClock, formatDay } from './dates';
 
 export type Listed = Pick<Workspace, 'id'> & Partial<Pick<Workspace, 'name' | 'created_time' | 'label_at' | 'label_n' | 'inbox'>>;
 
+/** A workspace with no name is listed as "Untitled", as an artifact with no title is, so its tab
+ *  is never blank. */
 function shownName(ws: Listed): string {
-  return String(ws.name ?? '').trim();
+  return String(ws.name ?? '').trim() || 'Untitled';
 }
 
 function shownTime(ws: Listed, now: Date): string {

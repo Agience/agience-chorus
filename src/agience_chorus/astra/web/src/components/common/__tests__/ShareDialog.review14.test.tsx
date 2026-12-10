@@ -26,7 +26,7 @@ vi.mock('@/api/authority', async (orig) => ({
   describeItem: ((await orig()) as { describeItem: unknown }).describeItem,
   describeGrantee: ((await orig()) as { describeGrantee: unknown }).describeGrantee,
   resendInviteAtOrigin: vi.fn(),
-  previewAtOrigin: (...a: unknown[]) => previewMock(...a),
+  previewOf: (...a: unknown[]) => previewMock(...a),
 }));
 const getArtifactMock = vi.fn();
 vi.mock('@/api/artifacts', () => ({ getArtifact: (...a: unknown[]) => getArtifactMock(...a) }));

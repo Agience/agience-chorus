@@ -378,8 +378,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setArtifacts(confirmed);
         setOpenedArtifacts(confirmed);
         announceArtifactChange({ ...updated, id: String(patchIn.id) });
-        if (restoring && !current) {
-          // Restored from the archived listing: the live list never held it, so read it again.
+        if ((restoring && !current) || archiving) {
+          // Restored from the archived listing, which the live list never held, or archived out of
+          // the live list: read the live list again, so it shows the change at once.
           await refreshArtifacts(activeWorkspace.id);
         }
         if (archiving && options?.announce !== false) {

@@ -305,9 +305,15 @@ export default function Browser({
     }
     return byKey;
   }, [view, sourceArtifacts]);
-  // Crystal's view reads members from /artifacts, which the core does not write: the grid shows
-  // the members as read from /core.
-  const filteredArtifacts = sourceArtifacts;
+  // With a chip set apart (Archived, Closed), the grid shows what the view answers for it: those
+  // members are not among the live ones the workspace holds. Otherwise it shows the live members as
+  // read from the core.
+  const setApart = viewChoices.apart.length > 0;
+  const filteredArtifacts = useMemo(
+    () => (viewContainerId && view && setApart
+      ? (view.primary ?? []).flatMap((k) => viewed.get(k) ?? [])
+      : sourceArtifacts),
+    [viewContainerId, view, setApart, viewed, sourceArtifacts]);
 
   // The main list and the sections of produced members, as the view gathers them.
   const stackedArtifacts = useMemo(() => {

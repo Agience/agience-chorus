@@ -386,13 +386,15 @@ describe('WorkspaceProvider', () => {
         expect(screen.getByTestId('artifact-1-state')).toHaveTextContent('live');
       });
       
+      // The core's live list no longer holds it once it is archived.
+      const reads = listWorkspaceArtifacts.mock.calls.length;
+      listWorkspaceArtifacts.mockResolvedValue({ items: mockArtifacts.slice(1) });
       await user.click(screen.getByText('Update Artifact'));
-      
-      await waitFor(() => {
-        expect(screen.getByTestId('artifact-1-state')).toHaveTextContent('archived');
-      });
-      
+
       expect(updateWorkspaceArtifact).toHaveBeenCalledWith('ws-1', '1', { state: 'archived' });
+      // The live list is read again, so the archived artifact leaves it at once.
+      await waitFor(() => expect(listWorkspaceArtifacts.mock.calls.length).toBeGreaterThan(reads));
+      await waitFor(() => expect(screen.getByTestId('artifact-1-state')).toHaveTextContent(''));
       // Archived artifacts leave the listing, so archiving says so and offers Undo.
       expect(toast).toHaveBeenCalledWith(expect.stringContaining('Archived'),
         expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }));

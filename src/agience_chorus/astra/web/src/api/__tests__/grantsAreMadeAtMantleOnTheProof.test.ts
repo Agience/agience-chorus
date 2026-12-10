@@ -74,7 +74,9 @@ describe('a grant to a person is made at Mantle on the person\'s proof', () => {
     const [row] = await listGrants('W')
     await deleteGrant(row)
 
-    expect(post.mock.calls[0][0]).toBe('/grants/g-real/prepare-revoke')
+    // The listing asks Mantle first whether the core alone holds W; it does not.
+    expect(post.mock.calls[0][0]).toBe('/grants/preview')
+    expect(post.mock.calls[1][0]).toBe('/grants/g-real/prepare-revoke')
     expect(origin[1].url).toMatch(/\/auth\/me\/authority\/grant-proof$/)
     expect(origin[1].body).toEqual({ entry: gone })
     expect(del).toHaveBeenCalledWith('/grants/g-real',

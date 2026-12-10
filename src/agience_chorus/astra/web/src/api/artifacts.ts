@@ -50,6 +50,12 @@ export function getArtifact(artifactId: string): Promise<ArtifactResponse> {
   return coreRead(artifactId);
 }
 
+/** An artifact by an id an `/artifacts` listing gave: Mantle answers it whichever store holds it,
+ *  where a read on the core alone answers 404 for one the current store holds. */
+export function getListedArtifact(artifactId: string): Promise<ArtifactResponse> {
+  return get<ArtifactResponse>(`/artifacts/${encodeURIComponent(artifactId)}`);
+}
+
 /** Update an artifact (partial patch). */
 export function updateArtifact<T = ArtifactResponse>(
   artifactId: string,
@@ -106,7 +112,8 @@ export function deleteArtifact(artifactId: string): Promise<void> {
   return coreDelete(artifactId);
 }
 
-/** Move an artifact to the caller's Trash: archived, and deleted for good after 30 days. */
+/** Move an artifact to the caller's Trash, where it is deleted for good after 30 days. Archive keeps
+ *  an artifact instead (`updateArtifact` with state `archived`). */
 export function trashArtifact(artifactId: string): Promise<ArtifactResponse> {
   return coreTrash(artifactId);
 }

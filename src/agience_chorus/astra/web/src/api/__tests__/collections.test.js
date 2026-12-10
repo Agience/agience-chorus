@@ -190,10 +190,10 @@ describe('api/collections', () => {
     expect(res).toMatchObject({ root_id: 'r1', content: 'test' });
   });
 
-  it('getCollectionArtifactContentUrl calls GET /artifacts/:rootId/content-url', async () => {
+  it('getCollectionArtifactContentUrl calls GET /core/nodes/:rootId/content-url', async () => {
     get.mockResolvedValueOnce({ url: 'https://cdn.example/file.pdf', expires_in: 300 });
     const res = await getCollectionArtifactContentUrl('c1', 'r1');
-    expect(get).toHaveBeenCalledWith('/artifacts/r1/content-url');
+    expect(get).toHaveBeenCalledWith('/core/nodes/r1/content-url');
     expect(res.url).toBe('https://cdn.example/file.pdf');
   });
 

@@ -69,6 +69,11 @@ export async function mantleTokenFor(subject: string, originUri: string): Promis
   return pending
 }
 
+/** The person the held token for Mantle names (its `sub`), or null while none is held. */
+export function heldPerson(): string | null {
+  return held && held.until > Date.now() ? subOf(held.token) : null
+}
+
 /** Drops the held token for Mantle: the local session it was issued in has ended. */
 export function forgetMantleToken(): void {
   held = null

@@ -105,6 +105,26 @@ describe('the workflow view', () => {
     expect(labels).toContain('Another operator');
   });
 
+  it('offers no operator that is still unnamed once the person has read it (B-7093)', async () => {
+    const { deliver, tick, answer, doc } = openView();
+    const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+    deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { content: [{ type: 'text', text: JSON.stringify(CARD) }] } });
+    await tick();
+    answer('workflow_catalog', { ...CATALOG, operators: [...CATALOG.operators,
+      { id: 'op-other', group: 'shared', title: '', slug: '' },
+      { id: 'tool-def', group: 'shared', title: '', slug: '' }] });
+    await tick();
+    answer('describe_operators', { operators: { [OP]: { title: 'Answer from my notes' } } });
+    answer('describe_items', { items: { [NOTE]: { title: 'Smoke note' } } });
+    await settle();
+    answer('describe_operators', { operators: { 'op-other': { title: 'Another operator' },
+      'tool-def': { title: '' } } });
+    await settle();
+    const labels = [...(doc.getElementById('newOp') as HTMLSelectElement).options].map((o) => o.textContent);
+    expect(labels).toEqual(['Choose an operator…', 'Answer from my notes', 'Another operator']);
+  });
+
   it('says a step is added once the steps show, while the menu is still being read', async () => {
     const { deliver, tick, answer, sent, doc } = openView();
     const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };

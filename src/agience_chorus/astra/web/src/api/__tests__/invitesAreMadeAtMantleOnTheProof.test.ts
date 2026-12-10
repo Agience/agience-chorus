@@ -142,7 +142,8 @@ describe('an invite is made at Mantle on the person\'s proof and mailed by Origi
     const del = vi.spyOn(api, 'delete').mockImplementation(async () => ({ data: {} }) as never)
     const [row] = await listGrants('W')
     await deleteGrant(row)
-    expect(post.mock.calls.map((c) => c[0])).toEqual(['/grants/i-prep/prepare-revoke'])
+    // The listing asks Mantle first whether the core alone holds W; it does not.
+    expect(post.mock.calls.map((c) => c[0])).toEqual(['/grants/preview', '/grants/i-prep/prepare-revoke'])
     expect(paths(sent)).toEqual(['/grants?resource_id=W', '/grant-proof'])
     expect(sent[1].body).toEqual({ entry: { ...ENTRY, state: 'revoked' } })
     expect(del).toHaveBeenCalledWith('/grants/i-prep', { headers: { 'X-Grant-Proof': 'proof-1' } })

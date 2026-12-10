@@ -20,8 +20,9 @@ import { buildHostContext } from './hostContext';
 import { buildCspMetaTag } from './csp';
 import { isWebUrl } from './openLink';
 import { getAgienceDragPayload } from '@/dnd/agienceDrag';
+import { describeOperator, type OperatorDescription } from './operatorDescriptions';
 import { safeParseArtifactContext } from '@/utils/artifactContext';
-import { CHAT_CONTENT_TYPE, OPERATOR_CONTENT_TYPE, TRANSFORM_CONTENT_TYPE } from '@/utils/content-type';
+import { CHAT_CONTENT_TYPE, TRANSFORM_CONTENT_TYPE } from '@/utils/content-type';
 import { describeRefusals, holdStepGrants } from '@/api/stepGrants';
 import { toast } from 'sonner';
 import { getArtifact, invokeWithContext, listLinks } from '@/api/artifacts';
@@ -804,17 +805,11 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
           sendError(req.id, -32602, 'describe_operators takes 1 to 100 operator ids');
           return;
         }
-        const out: Record<string, { title: string; description: string; input_schema: unknown }> = {};
+        const out: Record<string, OperatorDescription> = {};
         await Promise.all(ids.map(async (id) => {
           try {
-            const doc = await getArtifact(id);
-            if (doc.content_type !== OPERATOR_CONTENT_TYPE) return;
-            const c = safeParseArtifactContext(doc.context) as Record<string, unknown>;
-            out[id] = {
-              title: typeof c.title === 'string' ? c.title : '',
-              description: typeof c.description === 'string' ? c.description.slice(0, 300) : '',
-              input_schema: c.input_schema && typeof c.input_schema === 'object' ? c.input_schema : {},
-            };
+            const d = await describeOperator(id);
+            if (d) out[id] = d;
           } catch { /* one the person cannot read is left out */ }
         }));
         sendResponse(req.id, { content: [{ type: 'text', text: JSON.stringify({ operators: out }) }] });

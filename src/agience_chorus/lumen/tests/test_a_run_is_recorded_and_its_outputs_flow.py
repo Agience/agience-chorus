@@ -120,6 +120,7 @@ async def test_a_run_writes_its_card_in_the_workflows_runs_and_feeds_each_step_t
 
     runs_collection, run_card = world.created
     assert runs_collection["name"] == "Runs — Morning check", "the first run makes the workflow's Runs"
+    assert runs_collection["container_id"] == "ws-1", "in the workspace the run is in"
     assert json.loads(world.patched[0][1]["context"])["runs_to"] == "made-1", "and the workflow remembers it"
     assert run_card["container_id"] == "made-1" and run_card["content_type"] == R.RUN_TYPE
 
@@ -246,6 +247,7 @@ async def test_scheduling_a_workflow_makes_its_runs_and_the_timer_records_there(
     out = json.loads(await L.schedule_action("ws-1", "wf", every_minutes=30, inbox_to="inbox-1"))
     runs, timer = world.created
     assert runs["name"] == "Runs — Morning check"
+    assert runs["container_id"] == "ws-1", "in the workspace the workflow is in (B-7071)"
     assert json.loads(world.docs["wf"]["context"])["runs_to"] == "made-1"
     assert json.loads(timer["context"])["timer"]["results_to"] == "made-1"
     assert out["timer_id"] == "made-2"

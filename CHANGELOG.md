@@ -5,12 +5,15 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-09
+
 ### Added
 
 - The user menu (and More on a narrow screen) has Approvals, which opens the approvals page, where a person approves or declines what was asked of them.
 
 ### Changed
 
+- Sharing an item made on the core asks Mantle for its preview and who has access, and makes, changes and revokes its grants there. Origin is asked only for an invite's address and its mail.
 - Each artifact window's close button, and the editor's, is named Close and the artifact's title.
 - Every way to assign an artifact to collections opens one picker, titled "Assign 1 artifact to collections" (or the count), with a confirm button that reads Assign.
 - A workspace made by dropping artifacts on the header is named from them (the first one's name, and how many more), and one made from an untitled workspace card from the card, so no workspace is made unnamed.

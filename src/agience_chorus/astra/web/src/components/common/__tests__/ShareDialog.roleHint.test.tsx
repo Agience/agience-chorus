@@ -19,7 +19,7 @@ vi.mock('@/api/authority', async (orig) => ({
   describeItem: ((await orig()) as { describeItem: unknown }).describeItem,
   describeGrantee: ((await orig()) as { describeGrantee: unknown }).describeGrantee,
   resendInviteAtOrigin: vi.fn(),
-  previewAtOrigin: vi.fn(),
+  previewOf: vi.fn(),
 }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me-1' } }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

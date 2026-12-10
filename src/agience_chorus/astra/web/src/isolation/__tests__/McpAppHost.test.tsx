@@ -29,6 +29,8 @@ import { render, waitFor, cleanup } from '@testing-library/react';
 import type { ReactElement } from 'react';
 
 import McpAppHost, { VIEW_HOST } from '../McpAppHost';
+import { forgetOperatorDescriptions } from '../operatorDescriptions';
+import { announceArtifactChange } from '@/constants/strings';
 import type { Artifact } from '@/context/workspace/workspace.types';
 import { ConfirmContext } from '@/context/dialog/ConfirmContext';
 import type { ConfirmOptions } from '@/context/dialog/types';
@@ -62,9 +64,11 @@ vi.mock('@/api/events', () => ({
   },
 }));
 const getArtifactMock = vi.fn();
+const getListedArtifactMock = vi.fn();
 const invokeWithContextMock = vi.fn();
 vi.mock('@/api/artifacts', () => ({
   getArtifact: (...args: unknown[]) => getArtifactMock(...args),
+  getListedArtifact: (...args: unknown[]) => getListedArtifactMock(...args),
   invokeWithContext: (...args: unknown[]) => invokeWithContextMock(...args),
   listLinks: (...args: unknown[]) => listLinksMock(...args),
 }));
@@ -188,6 +192,8 @@ describe('McpAppHost', () => {
     approveAtOriginMock.mockReset();
     revokeAtOriginMock.mockReset();
     getArtifactMock.mockReset();
+    getListedArtifactMock.mockReset();
+    forgetOperatorDescriptions();
   });
 
   afterEach(() => {
@@ -811,7 +817,7 @@ describe('McpAppHost', () => {
     // BUG-045 (2026-11-10): an operator's title and form are sealed, so the persona listing them
     // named each "Operator". The host reads them in the person's session, operators only.
     it('names the operators the person can read, and nothing that is not an operator', async () => {
-      getArtifactMock.mockImplementation(async (id: string) => {
+      getListedArtifactMock.mockImplementation(async (id: string) => {
         if (id === 'op-1') return { id, content_type: 'application/vnd.agience.operator+json',
           context: JSON.stringify({ title: 'Quick check', description: 'A step that runs', secret: 'x',
                                     input_schema: { type: 'object' } }) };
@@ -829,6 +835,34 @@ describe('McpAppHost', () => {
       expect(out).toEqual({ operators: { 'op-1': { title: 'Quick check', description: 'A step that runs',
                                                    input_schema: { type: 'object' } } } });
       expect(proxyToolCallMock).not.toHaveBeenCalled();
+      // Read where Lumen listed them, never through the core alone (B-7093: 58 reads answered 404).
+      expect(getArtifactMock).not.toHaveBeenCalled();
+    });
+
+    // B-7099 (rc.13): every card asked for the same operators on each render, and each ask read
+    // each one again, 2,317 reads in one run, until the server refused them (429).
+    it('reads each operator once, however many cards and renders ask for it', async () => {
+      getListedArtifactMock.mockImplementation(async (id: string) => ({ id,
+        content_type: 'application/vnd.agience.operator+json', context: JSON.stringify({ title: `T ${id}` }) }));
+      const ask = async (rid: number, ids: string[]) => {
+        const { container } = renderWithConfirm(
+          <McpAppHost artifact={makeArtifact({ id: `wf-${rid}`, content_type: 'application/vnd.agience.transform+json' })} html="" />, [],
+        );
+        const { posted, dispatchFromIframe } = wireIframe(container);
+        dispatchFromIframe({ jsonrpc: '2.0', id: rid, method: 'tools/call',
+                             params: { name: 'describe_operators', arguments: { ids } } });
+        await waitFor(() => expect(responseFor(posted, rid)?.result).toBeDefined());
+        return JSON.parse(responseFor(posted, rid)!.result!.content[0].text).operators;
+      };
+      await Promise.all([ask(61, ['op-a', 'op-b']), ask(62, ['op-a', 'op-b'])]);
+      expect((await ask(63, ['op-b', 'op-a']))['op-a'].title).toBe('T op-a');
+      expect(getListedArtifactMock).toHaveBeenCalledTimes(2);
+      // A saved change to an operator is read again; one that failed is tried again.
+      announceArtifactChange({ id: 'op-a' });
+      getListedArtifactMock.mockImplementationOnce(async () => { throw new Error('429'); });
+      expect(await ask(64, ['op-a'])).toEqual({});
+      expect((await ask(65, ['op-a']))['op-a'].title).toBe('T op-a');
+      expect(getListedArtifactMock).toHaveBeenCalledTimes(4);
     });
 
     it('takes at most 100 ids', async () => {

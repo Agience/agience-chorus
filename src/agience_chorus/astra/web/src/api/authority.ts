@@ -12,9 +12,13 @@
  * An invite's address never reaches Mantle: Origin gives the digest of its canonical form
  * (`/invite-target`), Mantle's invite names only that digest, and Origin mails the invite
  * (`/invites/{id}/mail`).
+ *
+ * An item only the core holds is unknown to Origin's record, and its reach is the core's alone.
+ * Its preview and grants come from Mantle, and a grant, change or revoke on it is made at Mantle
+ * with no proof. Origin is asked only for an invite's address digest and its mail.
  */
 import { getRuntimeConfig } from '../config/runtime'
-import { del as mantleDel, patch as mantlePatch, post as mantlePost } from './api'
+import { del as mantleDel, get as mantleGet, patch as mantlePatch, post as mantlePost } from './api'
 import type { GrantResponse } from './types/grant'
 import { recordInvite } from './inviteArtifacts'
 
@@ -164,6 +168,60 @@ export async function previewAtOrigin(resourceId: string): Promise<OriginPreview
   return (await session('POST', '/preview', { resource_id: resourceId })) as OriginPreview
 }
 
+/** Whether the core alone holds each item asked about, as Mantle's preview of it answered. */
+const heldByCore = new Map<string, Promise<boolean>>()
+
+/** Forget what Mantle answered about where items are held (a new session, or a test). */
+export function forgetWhereHeld(): void {
+  heldByCore.clear()
+}
+
+/** Mantle's preview of an item only the core holds, in Origin's shape; null for any other item,
+ *  which Mantle answers 404. */
+async function previewAtCore(resourceId: string): Promise<OriginPreview | null> {
+  let p: OriginPreview
+  try {
+    p = await mantlePost<OriginPreview>('/grants/preview', { resource_id: resourceId })
+  } catch (e) {
+    if ((e as { response?: { status?: number } }).response?.status === 404) {
+      heldByCore.set(resourceId, Promise.resolve(false))
+      return null
+    }
+    throw e
+  }
+  const held = Boolean(p && typeof p.preview === 'string' && p.resource_id === resourceId)
+  heldByCore.set(resourceId, Promise.resolve(held))
+  return held ? p : null
+}
+
+/** Whether the core alone holds an item, as an earlier preview or listing of it found: a make,
+ *  change or revoke follows one in the share dialog. An item never asked about reads as not
+ *  held, and goes by Origin. */
+async function knownCoreHeld(resourceId: string): Promise<boolean> {
+  return (await heldByCore.get(resourceId)?.catch(() => false)) === true
+}
+
+/** Whether the core alone holds an item, asked of Mantle once per item. An answer Mantle could not
+ *  give is not kept, and reads as not held. */
+export function coreHolds(resourceId: string): Promise<boolean> {
+  let known = heldByCore.get(resourceId)
+  if (!known) {
+    known = previewAtCore(resourceId).then((p) => p !== null)
+    heldByCore.set(resourceId, known)
+    known.catch(() => heldByCore.delete(resourceId))
+  }
+  return known.catch(() => false)
+}
+
+/** What is shared on an item, shown to the owner before an invite or grant on it: Mantle's
+ *  preview for an item only the core holds, else Origin's. */
+export async function previewOf(resourceId: string): Promise<OriginPreview> {
+  if ((await heldByCore.get(resourceId)?.catch(() => undefined)) === false) {
+    return previewAtOrigin(resourceId)
+  }
+  return (await previewAtCore(resourceId)) ?? previewAtOrigin(resourceId)
+}
+
 /** What Origin says it invited to, and whom (review 14, M4). */
 export interface InviteEcho {
   resource_id: string
@@ -193,8 +251,9 @@ interface OriginGrant {
   sent_at?: string | null
 }
 
-/** Marks a grant row Facet read from Origin's own record. A row without it (one Mantle listed)
- *  never names a change (round 13, H2). */
+/** Marks a grant row read from the record that decides it: Origin's, or Mantle's for an item only
+ *  the core holds. A row without it (one Mantle listed for an item Origin decides) never names a
+ *  change (round 13, H2). */
 const FROM_ORIGIN = '__fromOrigin'
 
 /** A request to Origin in the person's own Origin session, at `/auth/me/authority{path}`. */
@@ -239,6 +298,12 @@ export async function listGrantsAtOrigin(resourceId: string): Promise<GrantRespo
   return rows.map((g) => asGrant(g, resourceId))
 }
 
+/** The grants on an item only the core holds, as Mantle lists them: the record that decides it. */
+export async function listGrantsAtCore(resourceId: string): Promise<GrantResponse[]> {
+  const rows = await mantleGet<GrantResponse[]>(`/grants?resource_id=${encodeURIComponent(resourceId)}`)
+  return (Array.isArray(rows) ? rows : []).map((g) => ({ ...g, [FROM_ORIGIN]: true }) as GrantResponse)
+}
+
 function originGrantId(prior: GrantResponse): string {
   const p = prior as unknown as Record<string, unknown>
   if (!p[FROM_ORIGIN] || !p.id) {
@@ -275,6 +340,11 @@ async function makeGrantAtMantle(resourceId: string, input: GrantInput, actions:
     ...Object.fromEntries(MANTLE_ACTIONS.map((a) => [`can_${a}`, actions.includes(a)])),
     effect: input.effect ?? 'allow', expires_at: input.expires_at ?? null,
   }
+  if (await knownCoreHeld(resourceId)) {
+    const made = await mantlePost<GrantResponse>('/grants',
+      { ...body, ...(input.preview ? { preview: input.preview } : {}) })
+    return { ...made, [FROM_ORIGIN]: true } as unknown as GrantResponse
+  }
   const prepared = await mantlePost<Prepared>('/grants/prepare', body)
   const proof = await proofFor(prepared.entry, input.preview)
   const made = await mantlePost<GrantResponse>('/grants',
@@ -295,29 +365,41 @@ async function makeInviteAtMantle(resourceId: string, input: GrantInput, actions
     ...Object.fromEntries(MANTLE_ACTIONS.map((a) => [`can_${a}`, actions.includes(a)])),
     max_claims: 1, expires_at: input.expires_at ?? null,
   }
-  const prepared = await mantlePost<Prepared>('/grants/prepare', body)
-  // An invite that would grant other actions than these (Mantle narrows it to what the person
-  // holds), or names another address, is not proved.
-  const got = [...(prepared.entry.actions || [])].sort()
-  if (got.join() !== [...actions].sort().join()) {
-    throw new AuthorityRefused(403, `the invite would grant ${got.join(', ') || 'nothing'}, not `
-      + `${actions.join(', ')}: you can invite only to what you hold`)
+  let made: GrantResponse & { claim_token?: string }
+  let id: string
+  // Origin's ledger does not hold an item only the core holds, so its mail is told the item.
+  const onCore = await knownCoreHeld(resourceId)
+  if (onCore) {
+    // The core decides its reach: Mantle writes the invite on the preview the owner confirmed.
+    made = await mantlePost<GrantResponse & { claim_token?: string }>('/grants',
+      { ...body, ...(input.preview ? { preview: input.preview } : {}) })
+    id = String(made.id)
+  } else {
+    const prepared = await mantlePost<Prepared>('/grants/prepare', body)
+    // An invite that would grant other actions than these (Mantle narrows it to what the person
+    // holds), or names another address, is not proved.
+    const got = [...(prepared.entry.actions || [])].sort()
+    if (got.join() !== [...actions].sort().join()) {
+      throw new AuthorityRefused(403, `the invite would grant ${got.join(', ') || 'nothing'}, not `
+        + `${actions.join(', ')}: you can invite only to what you hold`)
+    }
+    if (prepared.entry.target?.digest !== target.digest) {
+      throw new AuthorityRefused(409, 'Mantle prepared an invite for another address')
+    }
+    const proof = await proofFor(prepared.entry, input.preview)
+    made = await mantlePost<GrantResponse & { claim_token?: string }>('/grants',
+      { ...body, grant_id: prepared.grant_id, proof })
+    id = String(made.id || prepared.grant_id)
   }
-  if (prepared.entry.target?.digest !== target.digest) {
-    throw new AuthorityRefused(409, 'Mantle prepared an invite for another address')
-  }
-  const proof = await proofFor(prepared.entry, input.preview)
-  const made = await mantlePost<GrantResponse & { claim_token?: string }>('/grants',
-    { ...body, grant_id: prepared.grant_id, proof })
-  const id = String(made.id || prepared.grant_id)
   let mailed: { resource_id?: string; resource_name?: string; email?: string }
   try {
     mailed = (await session('POST', `/invites/${encodeURIComponent(id)}/mail`, {
       email: target.email, token: made.claim_token,
+      ...(onCore ? { resource_id: resourceId } : {}),
       ...(input.resource_name ? { resource_name: input.resource_name } : {}),
     })) as typeof mailed
   } catch (e) {
-    await revokeAtMantle(id).catch((r) => console.warn('unsent invite not revoked', r))
+    await revokeAtMantle(id, resourceId).catch((r) => console.warn('unsent invite not revoked', r))
     throw e
   }
   // Origin's echo names the item it mailed the invite to (review 14, M4). One naming another item
@@ -337,9 +419,14 @@ async function makeInviteAtMantle(resourceId: string, input: GrantInput, actions
   return { ...g, target_entity: target.email, max_claims: 1, invite_echo } as GrantResponse
 }
 
-/** A grant revoked at Mantle on the person's proof for exactly this revoke. */
-async function revokeAtMantle(id: string): Promise<void> {
+/** A grant revoked at Mantle on the person's proof for exactly this revoke; on an item only the
+ *  core holds, with no proof. */
+async function revokeAtMantle(id: string, resourceId?: string): Promise<void> {
   const path = `/grants/${encodeURIComponent(id)}`
+  if (resourceId && await knownCoreHeld(resourceId)) {
+    await mantleDel(path)
+    return
+  }
   const prepared = await mantlePost<Prepared>(`${path}/prepare-revoke`)
   const proof = await proofFor(prepared.entry)
   await mantleDel(path, { headers: { 'X-Grant-Proof': proof } })
@@ -374,7 +461,7 @@ export async function changeGrant(prior: GrantResponse, updates: GrantInput & { 
   : Promise<GrantResponse> {
   const id = originGrantId(prior)
   if (updates.state === 'revoked') {
-    await revokeAtMantle(id)
+    await revokeAtMantle(id, prior.resource_id)
     return { ...prior, state: 'revoked' } as GrantResponse
   }
   if (prior.grantee_type === 'invite') {
@@ -390,6 +477,10 @@ export async function changeGrant(prior: GrantResponse, updates: GrantInput & { 
   const body: Record<string, unknown> = Object.fromEntries(
     MANTLE_ACTIONS.map((a) => [`can_${a}`, actions.includes(a)]))
   if (expiry !== (prior.expires_at ?? null)) body.expires_at = expiry
+  if (prior.resource_id && await knownCoreHeld(prior.resource_id)) {
+    await mantlePatch(path, body)
+    return { ...(merged as object) } as unknown as GrantResponse
+  }
   const prepared = await mantlePost<Prepared>(`${path}/prepare-change`, body)
   const proof = await proofFor(prepared.entry)
   await mantlePatch(path, body, { headers: { 'X-Grant-Proof': proof } })

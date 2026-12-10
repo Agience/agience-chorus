@@ -534,8 +534,11 @@ describe('WorkspacesProvider and the marks', () => {
     renderProbe();
     await waitFor(() => expect(access.handlers.size).toBe(1));
     await waitFor(() => expect(workspaceMarksMock).toHaveBeenCalledTimes(1));
+    // Three changes at once are one read of the list (B-7099).
     for (let i = 0; i < 3; i++) access.handlers.forEach((h) => h('ws-shared'));
-    await waitFor(() => expect(listWorkspacesMock).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(listWorkspacesMock).toHaveBeenCalledTimes(2));
+    access.handlers.forEach((h) => h('ws-shared'));
+    await waitFor(() => expect(listWorkspacesMock).toHaveBeenCalledTimes(3), { timeout: 3000 });
     expect(workspaceMarksMock).toHaveBeenCalledTimes(1);
     await act(async () => { answer({ 'ws-inbox': { inbox: true } }); });
     await waitFor(() => expect(workspaceMarksMock).toHaveBeenCalledTimes(2));

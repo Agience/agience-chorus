@@ -469,10 +469,12 @@ export default function FloatingCardWindow(props: {
 	// An archived artifact is read-only until it is restored: the store refuses edits to it.
 	const isArchived = artifact?.state === 'archived';
 
-	// Does this content type support editing?
+	// Edit is offered when the caller may change this artifact (`isEditable`: Mantle allows them
+	// update, and it is not archived) and its content type has an edit state. A Viewer of a shared
+	// artifact is never offered it.
 	const supportsEdit = useMemo(() => {
-		return !isArchived && (contentType?.states?.includes('edit') ?? false);
-	}, [contentType, isArchived]);
+		return isEditable(artifact) && (contentType?.states?.includes('edit') ?? false);
+	}, [contentType, isEditable, artifact]);
 
 	// Active panel: content (viewer), context (metadata), collections
 	const [activePanel, setActivePanel] = useState<ActivePanel>('content');

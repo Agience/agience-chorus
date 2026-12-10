@@ -168,8 +168,25 @@ export async function coreReadAtVersion(id: string): Promise<{ artifact: Artifac
 }
 
 /** Apply `updates` to `id` only while it is still at `ifMatch` (any version when empty); answers
- * the node and its new version. A node no longer at `ifMatch` rejects with Mantle's 412. */
+ * the node and its new version. A node no longer at `ifMatch` rejects with Mantle's 412. A `state`
+ * of `archived` keeps the node archived on the core (never purged, not in Trash) and `live` puts it
+ * back; a node's context and content are written first, when the update names them. Only Delete
+ * goes to Trash ({@link coreTrash}). */
 export async function coreUpdateAtVersion(
+  id: string, updates: Record<string, unknown>, ifMatch: string,
+): Promise<{ artifact: ArtifactResponse; etag: string }> {
+  const { state, ...rest } = updates;
+  const writes = ['context', 'content', 'name', 'description'].some((k) => k in rest);
+  let at = writes || (state !== 'archived' && state !== 'live')
+    ? await coreWriteAtVersion(id, rest, ifMatch) : null;
+  if (state === 'archived' || state === 'live') {
+    const n = await post<CoreNode>(`/core/nodes/${id}/${state === 'archived' ? 'archive' : 'unarchive'}`);
+    at = { artifact: asArtifact(n), etag: etagOf(n) };
+  }
+  return at as { artifact: ArtifactResponse; etag: string };
+}
+
+async function coreWriteAtVersion(
   id: string, updates: Record<string, unknown>, ifMatch: string,
 ): Promise<{ artifact: ArtifactResponse; etag: string }> {
   let context: Record<string, unknown> | null = 'context' in updates ? contextOf(updates.context) : null;

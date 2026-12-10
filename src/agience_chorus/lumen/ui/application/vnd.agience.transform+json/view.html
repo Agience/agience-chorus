@@ -222,7 +222,9 @@ function findOp(id) { return (catalog.operators || []).find((o) => o.id === id);
 function fillOpSelect(sel, chosen) {
   sel.replaceChildren(new Option('Choose an operator…', ''));
   for (const [group, label] of GROUPS) {
-    const ops = (catalog.operators || []).filter((o) => o.group === group);
+    // An operator with no name, once read in the person's session, is not one to pick: a persona
+    // tool's own definition names none (B-7093).
+    const ops = (catalog.operators || []).filter((o) => o.group === group && o.title);
     if (!ops.length) continue;
     const g = document.createElement('optgroup'); g.label = label;
     for (const o of ops) g.appendChild(new Option(o.title, o.id));

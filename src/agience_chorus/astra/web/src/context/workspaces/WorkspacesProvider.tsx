@@ -22,6 +22,7 @@ import { inboxWorkspaceId } from '../../utils/inbox';
 import { safeParseArtifactContext, stringifyArtifactContext } from '../../utils/artifactContext';
 import { WORKSPACE_CONTENT_TYPE } from '../../utils/content-type';
 import { ARTIFACT_CHANGED_EVENT, changeOf } from '../../constants/strings';
+import { throttledReload } from '../../utils/throttledReload';
 import { openLinkedArtifact, readLinkedArtifact } from '../../utils/linkedArtifact';
 import { keyList, keyedIn, withoutKey } from '@/display-state/lists';
 
@@ -146,8 +147,12 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
   // A workspace saved or created anywhere in the app is read again, so its name and its place in
   // every list (tabs, Ctrl+K, Open as tab) follow without a reload. 2026-10-29, a tester: a
   // workspace made as a card could not be opened as a tab or found with Ctrl+K until a refresh.
+  // A burst of changes is one read, at most one a second (throttledReload): each change read the
+  // list again, and a run's changes polled it several times a second until the server refused it.
   const listedRef = useRef<Workspace[]>([]);
   listedRef.current = workspaces;
+  const reload = useMemo(() => throttledReload(
+    () => readList().catch(err => console.error('Failed to reload workspaces', err))), [readList]);
   useEffect(() => {
     if (loading || !isAuthenticated) return;
     const onChange = (e: Event) => {
@@ -155,20 +160,18 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
       if (!change) return;
       const type = (change.content_type as string | undefined) ?? safeParseArtifactContext(change.context).content_type;
       if (type !== WORKSPACE_CONTENT_TYPE && !listedRef.current.some(w => w.id === change.id)) return;
-      readList().catch(err => console.error('Failed to reload workspaces', err));
+      reload();
     };
     window.addEventListener(ARTIFACT_CHANGED_EVENT, onChange);
     return () => window.removeEventListener(ARTIFACT_CHANGED_EVENT, onChange);
-  }, [isAuthenticated, loading, readList]);
+  }, [isAuthenticated, loading, reload]);
 
   // A grant applied at Mantle (a claimed invitation, a share) can add a workspace to this
   // account's list. Mantle announces it on the item, so the list is read again when one arrives.
   useEffect(() => {
     if (loading || !isAuthenticated) return;
-    return subscribeAccessChanges(() => {
-      readList().catch(err => console.error('Failed to reload workspaces', err));
-    });
-  }, [isAuthenticated, loading, readList]);
+    return subscribeAccessChanges(reload);
+  }, [isAuthenticated, loading, reload]);
 
   useEffect(() => {
     if (loading || !isAuthenticated || preferencesLoading) return;

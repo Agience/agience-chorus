@@ -3,7 +3,7 @@
 import { get, post } from './api';
 import { sameKeys } from '@/display-state/lists';
 import {
-  changeGrant, listGrantsAtOrigin, makeGrant, revokeGrant, type GrantInput,
+  changeGrant, coreHolds, listGrantsAtCore, listGrantsAtOrigin, makeGrant, revokeGrant, type GrantInput,
 } from './authority';
 import type { RemoveResult } from '../utils/removal';
 import { COLLECTION_CONTENT_TYPE, WORKSPACE_CONTENT_TYPE } from '@/utils/content-type';
@@ -106,8 +106,10 @@ export function deleteCollection(id: string): Promise<void> {
  * revoke names only such a row, so its prior state is Origin's record (round 13, H2). A grant
  * Origin holds that Mantle has not yet applied from the feed is listed from Origin. Mantle answers
  * no one else: a person who may share but not administer reads Origin's record, which names no
- * address to them. */
+ * address to them. An item only the core holds is listed by Mantle alone: Origin's record does not
+ * know it. */
 export async function listGrants(collectionId: string): Promise<GrantResponse[]> {
+  if (await coreHolds(collectionId)) return listGrantsAtCore(collectionId);
   const atOrigin = listGrantsAtOrigin(collectionId);
   atOrigin.catch(() => undefined); // read below, or returned whole when Mantle does not answer
   const listed = await get<GrantResponse[]>(`/grants?resource_id=${encodeURIComponent(collectionId)}`)
@@ -286,7 +288,7 @@ export function getCollectionArtifactContentUrl(
   rootId: string,
   _grantKey?: string,
 ): Promise<{ url: string; expires_in: number | null; filename?: string }> {
-  return get(`/artifacts/${rootId}/content-url`);
+  return get(`/core/nodes/${encodeURIComponent(rootId)}/content-url`);
 }
 
 export function removeArtifactFromCollection(collectionId: string, rootId: string): Promise<RemoveResult> {
