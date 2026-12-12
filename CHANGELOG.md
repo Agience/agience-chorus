@@ -5,6 +5,11 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-12
+
+### Fixed
+- The invitation page names the item by the name its owner confirmed and the role the invite grants, from the actions a core-only invite's mail carries. The Share dialog, showing the list kept from its last open, says "Loading changes…" until the fresh read answers, so an invite accepted meanwhile reads as pending only until then.
+
 ## [0.5.7] - 2026-12-09
 
 ### Added

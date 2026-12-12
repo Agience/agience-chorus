@@ -76,6 +76,17 @@ describe('InviteClaimPage', () => {
     expect(screen.queryByText('read')).not.toBeInTheDocument();
   });
 
+  it('names the item by the name its owner confirmed, not its id, when Origin gives one (BUG-134)', async () => {
+    contextMock.mockResolvedValue({ invite_id: 'inv-1', resource_id: 'col-42', resource_name: 'Team plans',
+                                   actions: ['read'], state: 'active', for_you: true });
+    rolesMock.mockResolvedValue([{ name: 'viewer', actions: ['read'] }]);
+    renderPage();
+
+    expect(await screen.findByText('Team plans')).toBeInTheDocument();
+    expect(screen.queryByText('col-42')).not.toBeInTheDocument();
+    expect(await screen.findByText('Viewer')).toBeInTheDocument();
+  });
+
   it('shows no raw actions while the roles are still being read, then the role', async () => {
     let answer: (r: unknown) => void = () => {};
     rolesMock.mockReturnValue(new Promise((r) => { answer = r; }));

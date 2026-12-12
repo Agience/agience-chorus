@@ -1,0 +1,126 @@
+{
+  "content_type": "application/vnd.agience.work-item+json",
+  "audience": "person",
+  "version": 1,
+  "inherits": [
+    "application/json"
+  ],
+  "description": "Work item — one piece of work in a team's queue. Its states are its workflow's, not this type's: the workflow names them and the transitions between them. Its holder is whoever claimed it, stamped by Mantle when its state becomes working; nobody writes it by hand.",
+  "ui": {
+    "label": "Work item",
+    "icon": "check-circle",
+    "color": "#0f766e",
+    "modes": [
+      "floating",
+      "preview"
+    ],
+    "states": [
+      "view",
+      "edit"
+    ],
+    "default_mode": "floating",
+    "default_state": "view",
+    "is_container": false,
+    "creatable": true,
+    "resource_uri": "ui://astra/vnd.agience.record.html",
+    "resource_server": "astra",
+    "record": {
+      "titlePath": "title",
+      "fields": [
+        {
+          "path": "state",
+          "label": "State",
+          "editable": true
+        },
+        {
+          "path": "priority",
+          "label": "Priority",
+          "editable": true,
+          "editor": "select",
+          "options": [
+            "P0",
+            "P1",
+            "P2",
+            "P3",
+            "P4"
+          ]
+        },
+        {
+          "path": "role",
+          "label": "Role",
+          "editable": true
+        },
+        {
+          "path": "holder",
+          "label": "Holder",
+          "editable": false
+        },
+        {
+          "path": "workflow",
+          "label": "Workflow",
+          "editable": true
+        },
+        {
+          "path": "body",
+          "label": "Body",
+          "editable": true
+        }
+      ]
+    }
+  },
+  "context_schema": {
+    "title": {
+      "type": "string",
+      "mutable": true
+    },
+    "body": {
+      "type": "string",
+      "description": "What the work is, and when it is done.",
+      "mutable": true
+    },
+    "state": {
+      "type": "string",
+      "default": "open",
+      "description": "Where the item is, as one of its workflow's states.",
+      "mutable": true
+    },
+    "priority": {
+      "type": "enum",
+      "values": [
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "description": "How urgent: P0 (now) to P4.",
+      "mutable": true
+    },
+    "role": {
+      "type": "string",
+      "description": "The principal or group whose queue it is in.",
+      "mutable": true
+    },
+    "holder": {
+      "type": "string",
+      "description": "Who claimed it: stamped by Mantle when its state becomes working, and kept through every later write.",
+      "mutable": false
+    },
+    "workflow": {
+      "type": "string",
+      "description": "The id of the workflow artifact that names its states and transitions.",
+      "mutable": true
+    }
+  },
+  "fields": {
+    "holder": {
+      "on_update": {
+        "stamp": "caller",
+        "when": "state",
+        "to": [
+          "working"
+        ]
+      }
+    }
+  }
+}

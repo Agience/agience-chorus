@@ -15,6 +15,8 @@ type InviteDetails = {
   /** The signed-in address is not verified, which an invite needs before it can match. */
   unverified?: boolean;
   resource_id?: string;
+  /** The item's name, as its owner confirmed it for the invite mail. */
+  resource_name?: string;
   actions?: string[];
 };
 
@@ -142,7 +144,7 @@ export default function InviteClaimPage() {
         }
         setDetails({ valid: true, identity_mismatch: c?.for_you === false,
                      unverified: c?.for_you === false && c?.address_verified === false,
-                     resource_id: c?.resource_id, actions: c?.actions });
+                     resource_id: c?.resource_id, resource_name: c?.resource_name, actions: c?.actions });
         setStatus('confirm');
       })
       .catch((err: unknown) => {
@@ -234,9 +236,11 @@ export default function InviteClaimPage() {
                 <p className="text-gray-600 mb-4">Accepting gives your account access to a shared resource.</p>
                 {details && (details.resource_id || details.actions?.length) && (
                   <dl className="text-left text-sm text-gray-700 bg-gray-50 border rounded-md p-3 mb-6 space-y-1">
-                    {details.resource_id && (
+                    {details.resource_name ? (
+                      <div><dt className="inline font-medium">Shared: </dt><dd className="inline break-words">{details.resource_name}</dd></div>
+                    ) : details.resource_id ? (
                       <div><dt className="inline font-medium">Resource: </dt><dd className="inline font-mono break-all">{details.resource_id}</dd></div>
-                    )}
+                    ) : null}
                     {details.actions?.length ? (
                       <div><dt className="inline font-medium">Access: </dt><dd className="inline">{roles === null ? 'Loading...' : roleNamed(details.actions, roles) ?? details.actions.join(', ')}</dd></div>
                     ) : null}

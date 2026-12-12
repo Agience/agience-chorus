@@ -117,6 +117,20 @@ describe('ShareDialog — who has access, and whether an invite went', () => {
     expect(screen.getByText('bob@example.invalid')).toBeTruthy();
   });
 
+  it('says the kept list is being read again until the fresh one answers (BUG-134)', async () => {
+    const view = renderDialog();
+    await waitFor(() => expect(screen.getByText('ann@example.invalid')).toBeTruthy());
+    expect(screen.queryByText('Loading changes…')).toBeNull();
+    view.unmount();
+
+    let answer: (gs: unknown[]) => void = () => {};
+    listGrantsMock.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    renderDialog();
+    expect(screen.getByText('Loading changes…')).toBeTruthy();
+    answer([ME, PENDING]);
+    await waitFor(() => expect(screen.queryByText('Loading changes…')).toBeNull());
+  });
+
   it('keeps no list for someone who may no longer manage access', async () => {
     const view = renderDialog();
     await waitFor(() => expect(screen.getByText('ann@example.invalid')).toBeTruthy());

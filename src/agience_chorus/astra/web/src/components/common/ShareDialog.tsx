@@ -75,6 +75,9 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
   const [preview, setPreview] = useState<OriginPreview | null>(null);
   const routeId = workspaceId;
   const [grants, setGrants] = useState<Member[] | 'loading' | 'hidden' | 'unread'>('loading');
+  // False while the list shown is the one kept from the last open and the read since has not
+  // answered: the dialog says so, since an invite accepted meanwhile still reads as pending.
+  const [fresh, setFresh] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   // The member row whose role is being chosen; the role shows as text otherwise.
   const [choosingRole, setChoosingRole] = useState<string | null>(null);
@@ -108,7 +111,8 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
       .then((items) => markMembers(workspaceId, items).then(
         (marked) => { keepMembers(viewerId, workspaceId, marked); if (!cancelled) setGrants(marked); },
         () => { if (!cancelled) setGrants((g) => (Array.isArray(g) ? g : 'unread')); }),
-      () => { forgetKeptMembers(viewerId, workspaceId); if (!cancelled) setGrants('hidden'); });
+      () => { forgetKeptMembers(viewerId, workspaceId); if (!cancelled) setGrants('hidden'); })
+      .finally(() => { if (!cancelled) setFresh(true); });
     return () => { cancelled = true; };
   }, [workspaceId, viewerId]);
 
@@ -164,6 +168,7 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
     setRouteMismatch(false);
     setPreview(null);
     setGrants(keptMembersFor(viewerId, workspaceId) ?? 'loading');
+    setFresh(false);
     return loadGrants();
   }, [open, loadGrants, viewerId, workspaceId]);
 
@@ -437,6 +442,9 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
                 <p className="text-xs text-gray-500" data-testid="share-inherits">
                   Inherits from {Object.values(parentNames).join(', ')}
                 </p>
+              )}
+              {Array.isArray(grants) && !fresh && (
+                <p className="text-xs text-gray-400" data-testid="share-members-refreshing">Loading changes…</p>
               )}
               {grants === 'loading' ? (
                 <p className="text-xs text-gray-400">Loading…</p>

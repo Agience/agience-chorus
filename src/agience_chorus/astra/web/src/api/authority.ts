@@ -352,6 +352,13 @@ async function makeGrantAtMantle(resourceId: string, input: GrantInput, actions:
   return { ...made, [FROM_ORIGIN]: true } as unknown as GrantResponse
 }
 
+/** The actions a grant Mantle made carries (its `can_*` flags), else those asked for. */
+function madeActions(made: GrantResponse, asked: string[]): string[] {
+  const m = made as unknown as Record<string, unknown>
+  const flags = MANTLE_ACTIONS.filter((a) => typeof m[`can_${a}`] === 'boolean')
+  return flags.length ? MANTLE_ACTIONS.filter((a) => m[`can_${a}`] === true) : asked
+}
+
 /** An invite for one address, made at Mantle on the person's proof and mailed by Origin. Mantle
  *  carries only the digest of the address, which Origin gives. A mail that fails revokes the
  *  invite at Mantle, so no invite stands that its invitee was never sent. */
@@ -395,7 +402,9 @@ async function makeInviteAtMantle(resourceId: string, input: GrantInput, actions
   try {
     mailed = (await session('POST', `/invites/${encodeURIComponent(id)}/mail`, {
       email: target.email, token: made.claim_token,
-      ...(onCore ? { resource_id: resourceId } : {}),
+      // An item only the core holds: Origin keeps the invite as a record about the person, with
+      // what Mantle made it grant, so the invite page names the role (BUG-134).
+      ...(onCore ? { resource_id: resourceId, actions: madeActions(made, actions) } : {}),
       ...(input.resource_name ? { resource_name: input.resource_name } : {}),
     })) as typeof mailed
   } catch (e) {
@@ -512,6 +521,8 @@ export async function resendInviteAtOrigin(prior: GrantResponse, address?: strin
  *  person's Origin session. The token goes to Origin only, never to Mantle. */
 export interface InviteContext {
   invite_id?: string; resource_id?: string; actions?: string[]; expires_at?: string | null
+  /** The item's name as its owner confirmed it for the invite mail. */
+  resource_name?: string
   state?: string; for_you?: boolean
   /** Whether the signed-in person's own address is verified: an invite matches only a verified
    *  address. */
