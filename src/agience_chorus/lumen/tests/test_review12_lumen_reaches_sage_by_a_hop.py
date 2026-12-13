@@ -1,4 +1,4 @@
-"""Review 12, John's decision 2: Lumen reaches Sage for a person by a per-hop exchange at Origin.
+"""Lumen reaches Sage for a person by a per-hop exchange at Origin.
 
 Lumen holds, for a person, only the delegation Origin narrowed to Lumen. To retrieve on Sage for that
 person, Lumen exchanges that delegation at Origin's token endpoint (RFC 8693, `audience` = `sage`)

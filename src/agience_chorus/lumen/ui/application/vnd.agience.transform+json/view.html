@@ -102,8 +102,13 @@
 // Ids start at a random point in each document, so an answer meant for an earlier view of this
 // card never settles a request of this one.
 let _id = Math.floor(Math.random() * 1e9); const _pending = {};
-function rpc(method, params) {
+// A read the view waits on has a deadline, so a call that never answers says so instead of
+// leaving "Reading the workflow…" for ever. A run has none: it may take as long as its steps do.
+const READ_MS = 30000;
+function rpc(method, params, ms) {
   return new Promise((resolve, reject) => { const id = ++_id; _pending[id] = { resolve, reject };
+    if (ms) setTimeout(() => { if (!_pending[id]) return; delete _pending[id];
+      reject(new Error(`${(params && params.name) || method} did not answer in ${Math.round(ms / 1000)} s.`)); }, ms);
     parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*'); });
 }
 window.addEventListener('message', (e) => {
@@ -116,12 +121,12 @@ window.addEventListener('message', (e) => {
 rpc('ui/initialize', { protocolVersion: '2026-01-26', clientInfo: { name: 'agience-viewer', version: '0.1.0' } })
   .then(() => parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized' }, '*'));
 
-// Operators by name (BUG-045): their titles and forms are sealed under their owners' keys, which
+// Operators by name: their titles and forms are sealed under their owners' keys, which
 // Lumen does not open, so the app reads them here, in the person's session.
 async function describeOperators(c, ids) {
   if (!ids.length) return;
   try {
-    const got = (await tool('describe_operators', { ids })).operators || {};
+    const got = (await tool('describe_operators', { ids }, READ_MS)).operators || {};
     for (const o of c.operators || []) {
       const d = got[o.id]; if (!d) continue;
       // Read in the person's session: its form is what it is, even when it takes no arguments.
@@ -138,13 +143,13 @@ async function describeOperators(c, ids) {
 async function namedSteps(c) {
   const steps = (c && c.steps) || [];
   const ops = [...new Set(steps.map((st) => st.operator_id).filter(Boolean))].slice(0, 100);
-  // What each step links, by title (BUG-053: the evidence showed as an id).
+  // What each step links, by title (the evidence showed as an id).
   const linked = [...new Set(steps.flatMap((st) => Object.values(st.links || {}))
     .map((l) => l && l.id).filter(Boolean))].slice(0, 100);
   const links = async () => {
     if (!linked.length) return;
     try {
-      const items = (await tool('describe_items', { ids: linked })).items || {};
+      const items = (await tool('describe_items', { ids: linked }, READ_MS)).items || {};
       for (const st of steps) for (const l of Object.values(st.links || {})) {
         const d = l && items[l.id]; if (d && d.title) l.title = d.title;
       }
@@ -165,12 +170,12 @@ async function namedMenu(c) {
 
 const named = (c) => namedSteps(c).then(namedMenu);
 
-// An operator whose form this session could not read (BUG-053, 2026-11-10: on staging an
+// An operator whose form this session could not read (on staging an
 // unreadable operator showed no fields, and Add step took a step with no values).
 const unread = (op) => !op.described && !Object.keys((op.input_schema && op.input_schema.properties) || {}).length;
 
-async function tool(name, args) {
-  const res = await rpc('tools/call', { name, arguments: args });
+async function tool(name, args, ms) {
+  const res = await rpc('tools/call', { name, arguments: args }, ms);
   const text = (res && res.content && res.content[0] && res.content[0].text) || '';
   let data = text; try { data = JSON.parse(text); } catch { /* text */ }
   if (data && typeof data === 'object' && data.error) throw new Error(data.error);
@@ -193,6 +198,10 @@ const RECIPES = [
   { slug: 'op-ask-a-model', blurb: 'A question to a model you have a connection to.' },
 ];
 
+// The host sends the card once the view has started; one that never comes is said, not waited on.
+setTimeout(() => { if (artifactId || loaded || failed) return;
+  failed = true; render(); status('The app did not send this workflow to its view. Open it again.', true); }, READ_MS);
+
 function onCard(params) {
   for (const b of (params && params.content) || []) {
     if (b.type !== 'text' || !b.text) continue;
@@ -205,7 +214,9 @@ function onCard(params) {
 
 // Settles once the steps show; the menu's operators are read after, and nothing waits on them.
 function refresh() {
-  return tool('workflow_catalog', { workflow_id: artifactId, context: ctx }).then(namedSteps).then((c) => { catalog = c; loaded = true; render();
+  return tool('workflow_catalog', { workflow_id: artifactId, context: ctx }, READ_MS).then(namedSteps).then((c) => {
+    if (!c || typeof c !== 'object') throw new Error('The workflow could not be read.');
+    catalog = c; loaded = true; failed = false; status(''); render();
     if (c.operators_error) status(c.operators_error, true);
     namedMenu(c).then(() => {
       if (catalog !== c) return;
@@ -223,7 +234,7 @@ function fillOpSelect(sel, chosen) {
   sel.replaceChildren(new Option('Choose an operator…', ''));
   for (const [group, label] of GROUPS) {
     // An operator with no name, once read in the person's session, is not one to pick: a persona
-    // tool's own definition names none (B-7093).
+    // tool's own definition names none.
     const ops = (catalog.operators || []).filter((o) => o.group === group && o.title);
     if (!ops.length) continue;
     const g = document.createElement('optgroup'); g.label = label;
@@ -379,7 +390,7 @@ function render() {
       c.title = link.id || '';
       row.querySelector('.links').append(c, ' ');
     }
-    // Its values too, not only its links (BUG-053).
+    // Its values too, not only its links.
     for (const [arg, shown] of fields(known.arguments || s.arguments || {})) {
       if (shown.startsWith('@link.')) continue;
       const c = document.createElement('span'); c.className = 'chip';
@@ -426,7 +437,7 @@ async function saveNow() {
   try {
     await save({ run: { ...(ctx.run || {}), type: 'workflow', steps: currentSteps() } });
     // Its Runs collection, made now by the person building it, so a timer can record there later.
-    // Made by the person, beside the workflow, and recorded on it (BUG-044): Lumen's delegation
+    // Made by the person, beside the workflow, and recorded on it: Lumen's delegation
     // may not make a collection of the person's. A run goes ahead without one, recorded beside it.
     if (!ctx.runs_to && !catalog.runs_to) {
       try {
@@ -494,7 +505,7 @@ $('addStep').onclick = async () => {
   if (unread(op)) { status('This operator\'s inputs can\'t be read, so the step can\'t be added.', true); return; }
   const props = (op.input_schema && op.input_schema.properties) || {};
   const args = readArgs($('newArgForm'));
-  // Every required input, a value as well as an item (BUG-053: a missing question was taken, and
+  // Every required input, a value as well as an item (a missing question was taken, and
   // the first run failed on it).
   const missing = ((op.input_schema && op.input_schema.required) || [])
     .filter((n) => isArtifact(props[n]) ? (!picks[n] && !(n in args))
@@ -507,7 +518,7 @@ $('addStep').onclick = async () => {
     const links = Object.fromEntries(Object.entries(picks).filter(([k]) => !(k in args)).map(([k, v]) => [k, v.id]));
     const out = await tool('add_workflow_step', { workflow_id: artifactId, operator_id: op.id,
       arguments: args, links, name: $('newName').value.trim(), context: ctx });
-    // Saved here, in the person's session: Lumen cannot keep the sealed steps (BUG-044).
+    // Saved here, in the person's session: Lumen cannot keep the sealed steps.
     await save({ run: out.run }); picks = {};
     $('newName').value = ''; $('newOp').value = ''; showNewOp({});
     await refresh(); status('Step added.');
@@ -529,7 +540,7 @@ function unwrap(o) {
 $('run').onclick = async () => {
   if (!currentSteps().length) { status('Nothing to run yet: add a step first.', true); return; }
   await saveNow(); if ($('status').className === 'err') return;
-  // The run waits on the person's approval at Origin before anything runs (BUG-054).
+  // The run waits on the person's approval at Origin before anything runs.
   status('Waiting for your approval at Origin…'); $('run').disabled = true;
   try {
     const out = unwrap(unwrap(await rpc('tools/call', { name: 'run_now', arguments: { context: ctx } })));

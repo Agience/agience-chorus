@@ -1,4 +1,4 @@
-"""A persona's per-hop exchange at Origin (John, 2026-11-03, review 12).
+"""A persona's per-hop exchange at Origin.
 
 A persona holds, for a person, only the delegation Origin narrowed to it (review 11, H3). When its
 work needs another persona, it exchanges that delegation at Origin's token endpoint (RFC 8693,

@@ -39,7 +39,7 @@ export function PreferencesProvider({ children }: PreferencesProviderProps) {
   // Update preferences (merges and saves to backend)
   const updatePreferences = useCallback(async (newPrefs: Partial<Preferences>) => {
     try {
-      // A change to the docked tabs is rebased on the server's list (`dockedChange.ts`, BUG-016).
+      // A change to the docked tabs is rebased on the server's list (`dockedChange.ts`).
       newPrefs = await withDockedChange(newPrefs, latest.current, getPreferences);
       // Optimistically update local state
       setPreferences(prev => {

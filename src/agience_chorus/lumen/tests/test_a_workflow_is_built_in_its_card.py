@@ -2,9 +2,8 @@
 may invoke (the platform's, their own, ones shared with them), and a step's artifacts are typed links
 from the workflow, not ids typed into strings.
 
-2026-10-19: the only way to make a workflow was to write its JSON through the API.
-2026-10-21 (John): the builder offered every persona tool to everyone — "how do we ensure that the
-tools themselves have grants", and "everything should be linked to other artifacts".
+The builder offers only operators the person may invoke, since the tools themselves have grants,
+and everything a step uses is linked to other artifacts.
 """
 from __future__ import annotations
 
@@ -136,7 +135,7 @@ async def test_adding_a_step_links_its_artifacts_from_the_workflow(person):
     world = World()
     with patch.object(L.httpx, "AsyncClient", world.client()):
         out = json.loads(await L.add_workflow_step("wf", "op-plat", {"limit": 3}, {"collection_id": "acc-1"}))
-        # The view saves the steps in the person's session (BUG-044); the catalog reads them from it.
+        # The view saves the steps in the person's session; the catalog reads them from it.
         catalog = json.loads(await L.workflow_catalog("wf", {"run": out["run"]}))
     (link,) = [c[2] for c in world.calls if c[0] == "POST"]
     key = out["key"]
@@ -184,13 +183,13 @@ async def test_removing_a_step_removes_its_links_and_keeps_the_others(person):
     with patch.object(L.httpx, "AsyncClient", C):
         out = json.loads(await L.remove_workflow_step("wf", 0))
     assert [s["name"] for s in out["run"]["steps"]] == ["B"]
-    assert not [c for c in world.calls if c[0] == "PATCH"], "the view saves the steps (BUG-044)"
+    assert not [c for c in world.calls if c[0] == "PATCH"], "the view saves the steps"
     assert deleted and deleted[0].endswith("/artifacts/wf/links/sa") and out["links_removed"] == 1
 
 
 @pytest.mark.asyncio
 async def test_a_workflow_whose_steps_lumen_cannot_open_is_built_from_the_person_s_reading(person):
-    """BUG-044 (2026-11-10): the steps are sealed under the person's key, which Lumen's persona
+    """The steps are sealed under the person's key, which Lumen's persona
     delegation does not open, so adding a step read none and wrote over them (403). The view sends
     its own context; Lumen builds on it and returns the steps for the view to save."""
     sealed = World()
@@ -204,7 +203,7 @@ async def test_a_workflow_whose_steps_lumen_cannot_open_is_built_from_the_person
 
 
 
-# BUG-144: after a node rebuild the first step menu listed no operators.
+# After a node rebuild the first step menu listed no operators.
 @pytest.fixture
 def no_wait():
     async def _now(*a, **kw):

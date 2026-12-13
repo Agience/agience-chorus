@@ -107,7 +107,7 @@ const DEFAULT_ACTIONS: DefaultAction[] = [
   { id: 'share',   label: 'Share…',          icon: ShareIcon,     states: ['live'] },
   // Any artifact's named links are made and removed here. Taken in this component, not by hosts.
   { id: 'links',   label: 'Links…',          icon: LinkIcon,      states: ['live'] },
-  // Every artifact's id can be copied, to name it to someone or to a tool (BUG-075). Taken here.
+  // Every artifact's id can be copied, to name it to someone or to a tool. Taken here.
   { id: 'copy-id', label: 'Copy ID',         icon: CopyIcon,      states: [] },
   // Archive, Remove and Delete sit close together, so each says what it does.
   { id: 'archive', label: 'Archive',         icon: ArchiveIcon,   states: ['live'], separator: 'before',

@@ -1,6 +1,6 @@
 // The workflow artifact's view (lumen `vnd.agience.transform+json`), run as the host runs it: its
-// steps show once their operators and linked items are read in the person's session (BUG-053,
-// BUG-057), and an answer meant for an earlier view of the card never settles a request of this one.
+// steps show once their operators and linked items are read in the person's session,
+// and an answer meant for an earlier view of the card never settles a request of this one.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 // @ts-expect-error jsdom ships no declarations; this test uses its JSDOM constructor alone.
@@ -25,13 +25,18 @@ const CATALOG = {
   inbox_id: '',
 };
 
-function openView() {
+// `soon`: the view's waits of a second or more pass at once, so a deadline is seen without waiting it.
+function openView({ soon = false } = {}) {
   const sent: Sent[] = [];
   const html = readFileSync(VIEW, 'utf-8').replace('<script type="module">', '<script>');
   const dom = new JSDOM(html, {
     runScripts: 'dangerously',
     beforeParse(window: Window) {
       window.postMessage = ((msg: Sent) => { sent.push(msg); }) as typeof window.postMessage;
+      if (soon) {
+        const later = window.setTimeout.bind(window);
+        window.setTimeout = ((fn: () => void, ms?: number) => later(fn, (ms ?? 0) >= 1000 ? 1 : ms)) as typeof window.setTimeout;
+      }
     },
   });
   const win = dom.window as Window & typeof globalThis;
@@ -105,7 +110,7 @@ describe('the workflow view', () => {
     expect(labels).toContain('Another operator');
   });
 
-  it('offers no operator that is still unnamed once the person has read it (B-7093)', async () => {
+  it('offers no operator that is still unnamed once the person has read it', async () => {
     const { deliver, tick, answer, doc } = openView();
     const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
     deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
@@ -179,6 +184,22 @@ describe('the workflow view', () => {
     expect(doc.getElementById('status')!.textContent).toBe('Mantle did not answer');
   });
 
+  it('says the catalog did not answer, instead of reading for ever', async () => {
+    const { deliver, doc } = openView({ soon: true });
+    deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { content: [{ type: 'text', text: JSON.stringify(CARD) }] } });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(hidden(doc, 'reading')).toBe(true);
+    expect(doc.getElementById('status')!.textContent).toBe('workflow_catalog did not answer in 30 s.');
+  });
+
+  it('says the app never sent the workflow, instead of reading for ever', async () => {
+    const { doc } = openView({ soon: true });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(hidden(doc, 'reading')).toBe(true);
+    expect(doc.getElementById('status')!.textContent).toContain('did not send this workflow');
+  });
+
   it('numbers its requests from its own starting point, so an earlier view\'s answer settles none', async () => {
     const one = openView(), two = openView();
     const first = (v: { sent: Sent[] }) => v.sent.find((m) => m.method === 'ui/initialize')!.id!;
@@ -196,7 +217,7 @@ describe('the workflow view', () => {
   });
 });
 
-describe('the workflow view\'s step buttons (B-5793)', () => {
+describe('the workflow view\'s step buttons', () => {
   const TWO = { artifact_id: 'wf-2', context: { title: 'Two', run: { type: 'workflow', steps: [
     { name: 'First', operator_id: OP, arguments: { question: 'a' } },
     { name: 'Second', operator_id: OP, arguments: { question: 'b' } }] } } };

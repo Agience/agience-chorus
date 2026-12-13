@@ -1,7 +1,7 @@
 /**
  * Round 13 (H1, H2): the prior state of every change comes from Origin's own record, read in the
- * person's Origin session; the list joins Mantle's rows with it (sharingListsGrantsFromMantle,
- * B-5087), and is Origin's alone where Mantle lists nothing. A row Mantle lists never feeds an
+ * person's Origin session; the list joins Mantle's rows with it (sharingListsGrantsFromMantle),
+ * and is Origin's alone where Mantle lists nothing. A row Mantle lists never feeds an
  * authority change: Facet names only grants Origin listed, Origin builds every entry from its own
  * record, and Facet sends no grant id, grantee, resource or prior actions of its own making. An
  * invite and its revoke are made at Mantle on the person's proof (invitesAreMadeAtMantleOnTheProof).

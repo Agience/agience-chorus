@@ -15,7 +15,7 @@ import { get } from '../api/api'
 import { originSignInUrl } from '../auth/originSignIn'
 import AuthLayout from '../components/layout/AuthLayout'
 import { postLoginRedirectTarget, rememberSpLogin } from '../auth/postLoginRedirect'
-import { reasonSaid } from '../auth/sessionEnd'
+import { reasonSaid, signInReason } from '../auth/sessionEnd'
 import { getRuntimeConfig } from '../config/runtime'
 import { issueSpState } from '@/display-state/spState'
 import { isAllowedSpRedirect, tokenForSp } from '../auth/spRedirect'
@@ -62,6 +62,7 @@ const Login: React.FC = () => {
   // origin. An SP deployment never forwards its own token onward.
   const returnsTokenToSp = !isSp && Boolean(spRedirect) && isAllowedSpRedirect(spRedirect ?? '')
   const [spBlocked, setSpBlocked] = useState(false)
+  const said = reasonSaid(`?reason=${signInReason(location.search) ?? ''}`)
   useEffect(() => {
     if (!isSp || isAuthenticated) return
     // Loop guard. Origin has a session, so it answers every request by handing a token
@@ -84,11 +85,14 @@ const Login: React.FC = () => {
     sessionStorage.setItem(SP_ATTEMPTS_KEY, JSON.stringify([...attempts, now]))
     const back = `${window.location.origin}/`
     const state = issueSpState()
+    // Why the person is here (a session that ended, a sign-out): the provider's page says so.
+    const reason = signInReason(location.search)
     window.location.replace(
       `${IDP_URI.replace(/\/$/, '')}/login?redirect_uri=${encodeURIComponent(back)}` +
-        `&state=${encodeURIComponent(state)}`,
+        `&state=${encodeURIComponent(state)}` +
+        (reason ? `&reason=${encodeURIComponent(reason)}` : ''),
     )
-  }, [isSp, isAuthenticated, IDP_URI])
+  }, [isSp, isAuthenticated, IDP_URI]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Strip consumed query params from the URL so they don't linger as a trailing "?"
   useEffect(() => {
@@ -238,8 +242,8 @@ const Login: React.FC = () => {
       </h1>
 
       {/* Why the person is here: a session that ended, or a sign-out */}
-      {reasonSaid(location.search) && (
-        <p className="mb-4 text-center text-sm text-gray-700" role="status">{reasonSaid(location.search)}</p>
+      {said && (
+        <p className="mb-4 text-center text-sm text-gray-700" role="status">{said}</p>
       )}
 
       {/* Error */}

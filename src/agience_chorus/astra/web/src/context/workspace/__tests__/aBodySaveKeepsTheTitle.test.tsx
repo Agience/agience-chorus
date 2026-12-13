@@ -1,4 +1,4 @@
-// A body save keeps the artifact's title on the page (B-6217), and its authorship record (FR-044): the
+// A body save keeps the artifact's title on the page, and its authorship record (FR-044): the
 // text and the record Astra works out for it are the person's own one write to the core.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor, act } from '@testing-library/react';

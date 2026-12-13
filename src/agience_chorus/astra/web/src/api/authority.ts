@@ -246,7 +246,7 @@ interface OriginGrant {
   claims?: number
   max_claims?: number | null
   /** A pending email invite's address and when it was sent, shown to whoever may share the item
-   *  (BUG-069). Origin keeps it only while the invite is pending. */
+   *. Origin keeps it only while the invite is pending. */
   invited_address?: string
   sent_at?: string | null
 }
@@ -403,7 +403,7 @@ async function makeInviteAtMantle(resourceId: string, input: GrantInput, actions
     mailed = (await session('POST', `/invites/${encodeURIComponent(id)}/mail`, {
       email: target.email, token: made.claim_token,
       // An item only the core holds: Origin keeps the invite as a record about the person, with
-      // what Mantle made it grant, so the invite page names the role (BUG-134).
+      // what Mantle made it grant, so the invite page names the role.
       ...(onCore ? { resource_id: resourceId, actions: madeActions(made, actions) } : {}),
       ...(input.resource_name ? { resource_name: input.resource_name } : {}),
     })) as typeof mailed

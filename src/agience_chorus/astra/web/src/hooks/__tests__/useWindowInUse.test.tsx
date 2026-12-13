@@ -12,7 +12,7 @@ function press(el: Element) {
   });
 }
 
-describe('useWindowInUse (BUG-019)', () => {
+describe('useWindowInUse', () => {
   it('holds while the last press was inside a floating window, and ends on a press elsewhere or its close', async () => {
     const { getByTestId } = render(<Probe />);
     const grid = document.createElement('div');
@@ -32,7 +32,7 @@ describe('useWindowInUse (BUG-019)', () => {
     grid.remove();
   });
 
-  it('a press inside a dialog the window opened leaves it in use (BUG-019, reopened)', () => {
+  it('a press inside a dialog the window opened leaves it in use', () => {
     const { getByTestId } = render(<Probe />);
     const win = document.createElement('div');
     win.setAttribute('data-floating-window', '');

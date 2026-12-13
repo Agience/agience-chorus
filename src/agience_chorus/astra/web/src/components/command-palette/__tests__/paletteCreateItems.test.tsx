@@ -34,7 +34,7 @@ function openPalette() {
   act(() => { toggle?.({ preventDefault: () => {} }); });
 }
 
-describe('the command palette quick actions (B-6015)', () => {
+describe('the command palette quick actions', () => {
   const asked: string[] = [];
   const take = (e: Event) => { const t = createRequestOf(e); if (t) asked.push(t); };
   afterEach(() => { window.removeEventListener(CREATE_ARTIFACT_EVENT, take); asked.length = 0; });

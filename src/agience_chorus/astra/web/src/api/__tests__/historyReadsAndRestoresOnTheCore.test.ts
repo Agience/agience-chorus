@@ -1,5 +1,5 @@
 // History lists a card's versions from Mantle's /core (the current one, then each earlier one),
-// reads one back and restores it, never through /artifacts (B-6915).
+// reads one back and restores it, never through /artifacts.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../api', () => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() }));

@@ -145,7 +145,7 @@ class _Target:
     address: str             # the checked address the connection goes to
 
 
-#: The home test node's one allowance (John, 2026-11-12): a host named exactly in this setting may
+#: The home test node's one allowance: a host named exactly in this setting may
 #: resolve to a local address, only while the plane is `home` (71/test). Never anywhere else, never a
 #: pattern or an address, and every use is logged.
 TEST_ALLOW_SETTING = "IRIS_TEST_EGRESS_ALLOW"

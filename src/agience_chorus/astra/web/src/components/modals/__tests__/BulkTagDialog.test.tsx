@@ -7,7 +7,7 @@ function openDialog(onApply = vi.fn(), onClose = vi.fn()) {
   return { onApply, onClose, box: screen.getByPlaceholderText(/Type a tag/) };
 }
 
-describe('the Bulk Tags dialog (B-5754)', () => {
+describe('the Bulk Tags dialog', () => {
   it('Add Tags takes a tag typed without Enter', async () => {
     const { onApply, onClose, box } = openDialog();
     fireEvent.change(box, { target: { value: 'pilot' } });

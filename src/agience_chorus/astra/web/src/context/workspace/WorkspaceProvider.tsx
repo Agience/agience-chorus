@@ -178,7 +178,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         await showIssued(dialog, issued);
         setArtifacts(prev => withArtifact(prev, created));
       } catch (err) {
-        // Said, with the server's reason, as `createArtifact` says it (BUG-061, 2026-11-10: a
+        // Said, with the server's reason, as `createArtifact` says it (a
         // refused create left nothing on screen, its 503 only in the console).
         console.error('Failed to create artifact', err);
         toast.error('Could not create the artifact', {

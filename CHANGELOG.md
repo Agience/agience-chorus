@@ -5,9 +5,19 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-12-12
+
+### Fixed
+- The workflow view gives each read (the catalog, and the operator and item names) 30 seconds. A read that does not answer in that time is named in the view, where before it read for ever; a run keeps no deadline. A card the host never sends is reported after the same wait, and a catalog that is not an object is a failed read.
+
+### Changed
+- Comments and test notes state each rule as the rule, with no internal ids. The bundles that embed Crystal's workflow code are rebuilt to match it.
+
 ## [0.5.8] - 2026-12-12
 
 ### Fixed
+- A picker's search box finds a listed collection from part of its name ("Boar" finds "Board"): the collections whose title holds the typed text come first, then those the search finds.
+- A session that ends while an edit is on its way brings the person back where they were once they are signed in again, including when the identity provider signs them in at once with no page: the page and its open artifact windows come back, the refused edit is sent again, and a notice says the session ended and whether the edit was saved. The provider's sign-in page is told why the person is there, for a session that ended and for a sign-out, which before reached it with no reason.
 - The invitation page names the item by the name its owner confirmed and the role the invite grants, from the actions a core-only invite's mail carries. The Share dialog, showing the list kept from its last open, says "Loading changes…" until the fresh read answers, so an invite accepted meanwhile reads as pending only until then.
 
 ## [0.5.7] - 2026-12-09
@@ -222,108 +232,108 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 ## [0.2.28] - 2026-11-11
 
 ### Fixed
-- A create refused from the artifact editor is shown, with the server's reason, instead of only logged to the console (BUG-061).
+- A create refused from the artifact editor is shown, with the server's reason, instead of only logged to the console.
 
 ## [0.2.27] - 2026-11-10
 
 ### Fixed
-- Sage's `ask` answers from what a linked collection or workspace holds, each item cited, rather than citing the container alone with no text (BUG-052).
-- "New workspace" opens the workspace it makes, and a second click while the first is on its way makes no second one (BUG-058). The selection kept falling back to the Inbox before the preference that docks the new tab came back.
-- The workflow editor names each linked item by its title, not its id; separates each value it shows; and refuses a step whose operator's inputs it can't read, rather than adding it with no values (BUG-053). The app's host answers `describe_items` (title and type of up to 100 items the person can read) for it.
+- Sage's `ask` answers from what a linked collection or workspace holds, each item cited, rather than citing the container alone with no text.
+- "New workspace" opens the workspace it makes, and a second click while the first is on its way makes no second one. The selection kept falling back to the Inbox before the preference that docks the new tab came back.
+- The workflow editor names each linked item by its title, not its id; separates each value it shows; and refuses a step whose operator's inputs it can't read, rather than adding it with no values. The app's host answers `describe_items` (title and type of up to 100 items the person can read) for it.
 
 ## [0.2.26] - 2026-11-10
 
 ### Fixed
-- Sage's `ask` answers from an item a workflow step links (`evidence`) and takes a step's earlier `input` as its question (BUG-052); a question is required.
-- The workflow editor refuses a step missing a required value, as it did a missing item; shows each step's values beside its links; reads a run's result as one line per step; and says "Waiting for your approval at Origin…" while a Run now waits, and "Not run." when it is declined (BUG-053, BUG-054).
+- Sage's `ask` answers from an item a workflow step links (`evidence`) and takes a step's earlier `input` as its question; a question is required.
+- The workflow editor refuses a step missing a required value, as it did a missing item; shows each step's values beside its links; reads a run's result as one line per step; and says "Waiting for your approval at Origin…" while a Run now waits, and "Not run." when it is declined.
 
 ## [0.2.25] - 2026-11-10
 
 ### Changed
 - "Run now" in the workflow editor asks for a one-shot grant: the app shows what the run reaches (the workflow, its steps' operators and the items they link, the links read in the person's session), the person approves that one run at Origin, and Lumen (`run_workflow_now`) runs it through the gateway on that grant, so a step can read the person's sealed items within it. `workflow_reach` names the reach.
-- A timer's reach takes the target workflow's links as the person's session lists them (BUG-051): a persona cannot list a link to an item it cannot open, so a linked note was left out of the grant and its step failed.
+- A timer's reach takes the target workflow's links as the person's session lists them: a persona cannot list a link to an item it cannot open, so a linked note was left out of the grant and its step failed.
 
 ## [0.2.24] - 2026-11-10
 
 ### Fixed
-- Sage's "List my collections" asks for collections only; it read every artifact the caller reached (BUG-051).
+- Sage's "List my collections" asks for collections only; it read every artifact the caller reached.
 
 ## [0.2.23] - 2026-11-10
 
 ### Changed
-- A workflow's invoke is the gateway's `workflow` dispatch (BUG-048): its steps run in Crystal, each on its own persona, so "Run now" and a timer reach steps served by other personas. A single step still runs in Lumen.
+- A workflow's invoke is the gateway's `workflow` dispatch: its steps run in Crystal, each on its own persona, so "Run now" and a timer reach steps served by other personas. A single step still runs in Lumen.
 
 ## [0.2.22] - 2026-11-10
 
 ### Fixed
-- A workflow runs from its editor (BUG-047). "Run now" goes through Crystal as the person, the path a timer's firing takes, so each step reaches the persona that serves it; a person's Lumen delegation passes nothing on to another persona. The editor sends the workflow as the person's session reads it (`invoke_self`: the view's own artifact only), and Lumen uses it only when it cannot read the workflow's sealed steps itself, so a timer's run is unchanged. The workflow's Runs collection is made by the person, beside it; a run goes ahead without one.
-- A timer aimed at a workflow with no steps is refused when armed (BUG-043, reopened): the editor's "No steps yet" holds a run block with an empty step list, which passed as something to run.
+- A workflow runs from its editor. "Run now" goes through Crystal as the person, the path a timer's firing takes, so each step reaches the persona that serves it; a person's Lumen delegation passes nothing on to another persona. The editor sends the workflow as the person's session reads it (`invoke_self`: the view's own artifact only), and Lumen uses it only when it cannot read the workflow's sealed steps itself, so a timer's run is unchanged. The workflow's Runs collection is made by the person, beside it; a run goes ahead without one.
+- A timer aimed at a workflow with no steps is refused when armed: the editor's "No steps yet" holds a run block with an empty step list, which passed as something to run.
 
 ## [0.2.21] - 2026-11-10
 
 ### Fixed
-- The workflow editor names each operator and recipe, and shows its description and input form (BUG-045). They are sealed under their owners' keys, so Lumen's catalogue called every one "Operator"; the app reads them in the person's session (`describe_operators`: operators only, title, description and input form only, at most 100 at once).
-- The workflow editor adds, removes and runs steps of a person's own workflow (BUG-044). Its steps, Runs collection and title are sealed under the person's key, which Lumen's persona delegation does not open, so Lumen read none of them and its write was refused (403). The editor now sends Lumen the context it already holds in the person's session; Lumen checks the operator, makes the typed links and returns the steps, and the editor saves them as the person. Running from the editor and listing a workflow's steps read the same context. Lumen still confirms the person can read the workflow, and every step runs on their own grants.
+- The workflow editor names each operator and recipe, and shows its description and input form. They are sealed under their owners' keys, so Lumen's catalogue called every one "Operator"; the app reads them in the person's session (`describe_operators`: operators only, title, description and input form only, at most 100 at once).
+- The workflow editor adds, removes and runs steps of a person's own workflow. Its steps, Runs collection and title are sealed under the person's key, which Lumen's persona delegation does not open, so Lumen read none of them and its write was refused (403). The editor now sends Lumen the context it already holds in the person's session; Lumen checks the operator, makes the typed links and returns the steps, and the editor saves them as the person. Running from the editor and listing a workflow's steps read the same context. Lumen still confirms the person can read the workflow, and every step runs on their own grants.
 
 ## [0.2.20] - 2026-11-10
 
 ### Fixed
-- A timer whose target has nothing to run is refused when it is armed, in words, before anything is approved at Origin (BUG-043). Armed on an empty workflow or transform, it failed every run. A run block under `transform` or `order`, where the runner also looks, counts.
-- Manage Collections and Assign to Collections tick every container an artifact is in, workspaces included, and a change is made against that list (BUG-042). A workspace now offered there showed as not held, and checking it added the artifact again. Two workspaces of one name are told apart: one someone else owns reads "Workspace · shared with you".
+- A timer whose target has nothing to run is refused when it is armed, in words, before anything is approved at Origin. Armed on an empty workflow or transform, it failed every run. A run block under `transform` or `order`, where the runner also looks, counts.
+- Manage Collections and Assign to Collections tick every container an artifact is in, workspaces included, and a change is made against that list. A workspace now offered there showed as not held, and checking it added the artifact again. Two workspaces of one name are told apart: one someone else owns reads "Workspace · shared with you".
 
 ## [0.2.19] - 2026-11-10
 
 ### Fixed
-- A once-timer saved for a later time while armed runs again at that time (BUG-041). Its first run was taken as its only one, and an armed timer's artifact was read only when its last-read schedule said it was due, so an edit made after arming was never seen. An armed timer's artifact is now read again every 15 minutes, and a once-timer runs whenever its time is after its last run.
+- A once-timer saved for a later time while armed runs again at that time. Its first run was taken as its only one, and an armed timer's artifact was read only when its last-read schedule said it was due, so an edit made after arming was never seen. An armed timer's artifact is now read again every 15 minutes, and a once-timer runs whenever its time is after its last run.
 
 ## [0.2.18] - 2026-11-10
 
 ### Fixed
-- An artifact dropped on a workspace's tab goes into that workspace, and out of the open one when it came from it (BUG-018). The drop fell through to the tab bar, which made a new "Untitled Workspace" of it, so the artifact seemed moved and the workspace named never held it.
-- Assign to Collections offers the workspaces the person may add to, marked as workspaces, after the collections (BUG-014): an artifact can be placed into a workspace shared with them.
-- Docked tabs are no longer lost to another tab or device (BUG-016). The server replaces the docked list whole, and each page wrote it from what it last read, so one holding an older copy undocked what was docked since. A change is now applied as that page's additions and removals, to the server's list as it is now.
-- A workspace can be deleted: right-click its tab (BUG-039). After a confirmation it goes for everyone it is shared with; what it holds is detached, not deleted. The Inbox is never offered.
+- An artifact dropped on a workspace's tab goes into that workspace, and out of the open one when it came from it. The drop fell through to the tab bar, which made a new "Untitled Workspace" of it, so the artifact seemed moved and the workspace named never held it.
+- Assign to Collections offers the workspaces the person may add to, marked as workspaces, after the collections: an artifact can be placed into a workspace shared with them.
+- Docked tabs are no longer lost to another tab or device. The server replaces the docked list whole, and each page wrote it from what it last read, so one holding an older copy undocked what was docked since. A change is now applied as that page's additions and removals, to the server's list as it is now.
+- A workspace can be deleted: right-click its tab. After a confirmation it goes for everyone it is shared with; what it holds is detached, not deleted. The Inbox is never offered.
 
 ## [0.2.17] - 2026-11-10
 
 ### Fixed
-- Every workspace a person reaches can be docked (BUG-016): a Dock menu in the tab bar lists by name each one, their own and those shared with them, not yet a tab, and docks the one chosen. With nothing docked the bar says so and offers them all; before, it pointed to search, which returns no workspace, so an empty tab bar had no way out but a direct link or Ctrl+K.
+- Every workspace a person reaches can be docked: a Dock menu in the tab bar lists by name each one, their own and those shared with them, not yet a tab, and docks the one chosen. With nothing docked the bar says so and offers them all; before, it pointed to search, which returns no workspace, so an empty tab bar had no way out but a direct link or Ctrl+K.
 
 ## [0.2.16] - 2026-11-10
 
 ### Fixed
-- A timer can be armed and run (BUG-024): its settings are sealed under its owner's key, which only its job grant opens for Lumen. Before the grant, `timer_reach` names what it needs to read (`need`) and the host reads those in the person's own session and asks again with their contexts, taken only for items Mantle shows the person can read; the list that results is what the person approves at Origin. Once approved, Lumen reads the timer's schedule on the grant's own delegation.
+- A timer can be armed and run: its settings are sealed under its owner's key, which only its job grant opens for Lumen. Before the grant, `timer_reach` names what it needs to read (`need`) and the host reads those in the person's own session and asks again with their contexts, taken only for items Mantle shows the person can read; the list that results is what the person approves at Origin. Once approved, Lumen reads the timer's schedule on the grant's own delegation.
 
 ## [0.2.15] - 2026-11-10
 
 ### Changed
-- A timer is armed on a job grant its owner approves at Origin, over what it runs and never its workspace (BUG-024, BUG-035). The host lists what the timer reaches, opens Origin's page, and hands Lumen the grant's id; Lumen keeps no key, and asks Origin for a firing's delegations only when the timer is due. Disarming stops the timer at once and offers to stop its grant at Origin. A refusal reads as a sentence, not a transport error. A timer armed on a key before is dropped and armed again.
+- A timer is armed on a job grant its owner approves at Origin, over what it runs and never its workspace. The host lists what the timer reaches, opens Origin's page, and hands Lumen the grant's id; Lumen keeps no key, and asks Origin for a firing's delegations only when the timer is due. Disarming stops the timer at once and offers to stop its grant at Origin. A refusal reads as a sentence, not a transport error. A timer armed on a key before is dropped and armed again.
 
 ### Fixed
-- Ask anything answers from the person's own notes (BUG-036): a Chat asks the host's `ask_notes`, which calls Sage's grounded `ask` on the app's delegation for Sage and returns cited extracts, or says why nothing answers it. No model writes the reply, and no view but a Chat may ask. A tool's failure is shown in its own words; it was parsed as JSON and shown as "Something went wrong".
+- Ask anything answers from the person's own notes: a Chat asks the host's `ask_notes`, which calls Sage's grounded `ask` on the app's delegation for Sage and returns cited extracts, or says why nothing answers it. No model writes the reply, and no view but a Chat may ask. A tool's failure is shown in its own words; it was parsed as JSON and shown as "Something went wrong".
 
 ## [0.2.14] - 2026-11-10
 
 ### Fixed
-- Requires agience-prism 0.1.11, whose sign-in bounds poller no longer refuses the first call a persona takes after a restart (BUG-032: Iris answered 401 to it).
+- Requires agience-prism 0.1.11, whose sign-in bounds poller no longer refuses the first call a persona takes after a restart (Iris answered 401 to it).
 
 ## [0.2.13] - 2026-11-10
 
 ### Fixed
-- A press in a dialog, menu or popover a window opened leaves the selection bar hidden (BUG-019, reopened): those are rendered outside the window, and "Select" in an artifact window's Manage Collections dialog counted as a press on the grid, so the bar came back while the window was in use.
-- A window's Collections panel keeps showing a change until the artifact it holds does (BUG-021, reopened). The change patched the memberships but not `container_ids`, which the panel lists, and a reload of the window's artifact that had not caught up brought the old list back.
+- A press in a dialog, menu or popover a window opened leaves the selection bar hidden: those are rendered outside the window, and "Select" in an artifact window's Manage Collections dialog counted as a press on the grid, so the bar came back while the window was in use.
+- A window's Collections panel keeps showing a change until the artifact it holds does. The change patched the memberships but not `container_ids`, which the panel lists, and a reload of the window's artifact that had not caught up brought the old list back.
 
 ## [0.2.12] - 2026-11-10
 
 ### Fixed
-- The workspace's selection bar stands aside while the person works in a floating window (BUG-019). It acts on the workspace grid's selection, and a right-click on an artifact in a collection window showed "1 selected" for the collection selected behind it: "Assign to Collections" then nested that collection instead of the artifact clicked. A press inside a window (`data-floating-window`) hides it; a press on the grid, or closing the window, brings it back (`hooks/useWindowInUse`).
-- "Assign to collections…" works in a collection window (BUG-020): the window's artifacts had no handler, so the menu item did nothing. It opens the collection picker for that artifact.
-- A window's Collections panel shows the memberships a change made at once (BUG-021), where it kept the old ones until a reload. The window, the collection window and the change itself share one helper (`api/collections.setArtifactCollections`), which tries every add and removal, reports a partial failure with what did change, and returns the memberships held afterwards.
+- The workspace's selection bar stands aside while the person works in a floating window. It acts on the workspace grid's selection, and a right-click on an artifact in a collection window showed "1 selected" for the collection selected behind it: "Assign to Collections" then nested that collection instead of the artifact clicked. A press inside a window (`data-floating-window`) hides it; a press on the grid, or closing the window, brings it back (`hooks/useWindowInUse`).
+- "Assign to collections…" works in a collection window: the window's artifacts had no handler, so the menu item did nothing. It opens the collection picker for that artifact.
+- A window's Collections panel shows the memberships a change made at once, where it kept the old ones until a reload. The window, the collection window and the change itself share one helper (`api/collections.setArtifactCollections`), which tries every add and removal, reports a partial failure with what did change, and returns the memberships held afterwards.
 
 ## [0.2.11] - 2026-11-09
 
 ### Fixed
-- Persona views run on production (BUG-007): a view is no longer a `srcdoc` frame, which inherits the app page's CSP (`script-src 'self'`), so every view's inline script and handler was refused, and timers could not be armed nor Inbox items approved. `McpAppHost` loads `view-host.html` from the app's own origin into the same frame, sandboxed without `allow-same-origin` (an opaque origin), and sends it the view's HTML, the view's CSP meta tag first, once it says it is ready; the host page becomes that document under the policy the edge gives its path alone. Checked in Chromium under both production policies: the view's inline module script and handler run and its messages reach the app, where the `srcdoc` frame is refused with production's error.
+- Persona views run on production: a view is no longer a `srcdoc` frame, which inherits the app page's CSP (`script-src 'self'`), so every view's inline script and handler was refused, and timers could not be armed nor Inbox items approved. `McpAppHost` loads `view-host.html` from the app's own origin into the same frame, sandboxed without `allow-same-origin` (an opaque origin), and sends it the view's HTML, the view's CSP meta tag first, once it says it is ready; the host page becomes that document under the policy the edge gives its path alone. Checked in Chromium under both production policies: the view's inline module script and handler run and its messages reach the app, where the `srcdoc` frame is refused with production's error.
 
 ## [0.2.10] - 2026-11-09
 

@@ -10,7 +10,7 @@ const WORKSPACES: Listed[] = [
   { id: 'c', name: 'Untitled workspace', created_time: '2026-11-03T10:00:00', label_at: 'day' },
 ];
 
-describe('WorkspacePicker (BUG-075: Add to workspace asks where)', () => {
+describe('WorkspacePicker (Add to workspace asks where)', () => {
   it('lists the open workspace first, tells same-name ones apart, and picks the one clicked', () => {
     const onPick = vi.fn();
     render(<WorkspacePicker open title="Add to workspace" workspaces={WORKSPACES} currentId="c"

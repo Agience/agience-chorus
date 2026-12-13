@@ -1,7 +1,7 @@
 """A timer holds what it points at by id, never a copy of a title.
 
 A copy goes stale: a workflow picked while 'Untitled Workflow' and titled later still showed as
-'Untitled Workflow' in its timer (B-5670). Schedule writes no title, the timer view saves none, and
+'Untitled Workflow' in its timer. Schedule writes no title, the timer view saves none, and
 the view names every pick as the person sees it now, read in their own session on each open."""
 from __future__ import annotations
 

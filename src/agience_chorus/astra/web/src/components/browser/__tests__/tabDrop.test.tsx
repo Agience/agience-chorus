@@ -1,4 +1,4 @@
-// BUG-018 (2026-11-10): artifacts dropped on a workspace's tab go into that workspace. The drop fell
+// Artifacts dropped on a workspace's tab go into that workspace. The drop fell
 // through to the tab bar, which made a new workspace of them.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';

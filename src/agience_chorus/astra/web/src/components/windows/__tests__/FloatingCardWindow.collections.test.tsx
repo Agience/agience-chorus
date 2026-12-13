@@ -1,4 +1,4 @@
-// BUG-042 (2026-11-10): Manage Collections ticked nothing for an artifact held by a workspace, now
+// Manage Collections ticked nothing for an artifact held by a workspace, now
 // that workspaces are offered there. It ticks every container the artifact is in.
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';

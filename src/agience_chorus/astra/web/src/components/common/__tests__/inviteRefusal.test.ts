@@ -5,7 +5,7 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'me-1' } }) })
 import { AuthorityRefused } from '@/api/authority';
 import { inviteRefusal } from '../shareText';
 
-// FR-004: the share dialog shows why an invite was refused, in Origin's words. BUG-071: an
+// FR-004: the share dialog shows why an invite was refused, in Origin's words. An
 // unverified account cannot sign in, so the dialog has no message of its own for one; Origin's 403
 // still refuses it, and its words pass through.
 describe('inviteRefusal', () => {

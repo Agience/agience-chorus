@@ -229,7 +229,7 @@ describe('WorkspacesProvider deep links', () => {
 });
 
 describe('WorkspacesProvider opens a new workspace', () => {
-  // BUG-058 (2026-11-10): "New workspace" made it (201) and then showed the Inbox: the selection ran
+  // "New workspace" opens what it made. It once showed the Inbox instead: the selection ran
   // before the preference that docks it came back, and fell back to a docked tab.
   function NewWorkspace() {
     const { createWorkspace, setActiveWorkspaceId, activeWorkspaceId, workspaces } = useWorkspaces();
@@ -463,7 +463,7 @@ describe('a link to one artifact', () => {
   });
 });
 
-// Option A for BUG-119: the list is Mantle's; Crystal's marks, which name the Inbox, are laid over
+// The list is Mantle's; Crystal's marks, which name the Inbox, are laid over
 // it when they come back. Until then nothing acts on a missing Inbox, and the selection waits for
 // them at most MARKS_WAIT_MS (1500 ms).
 describe('WorkspacesProvider and the marks', () => {
@@ -534,7 +534,7 @@ describe('WorkspacesProvider and the marks', () => {
     renderProbe();
     await waitFor(() => expect(access.handlers.size).toBe(1));
     await waitFor(() => expect(workspaceMarksMock).toHaveBeenCalledTimes(1));
-    // Three changes at once are one read of the list (B-7099).
+    // Three changes at once are one read of the list.
     for (let i = 0; i < 3; i++) access.handlers.forEach((h) => h('ws-shared'));
     await waitFor(() => expect(listWorkspacesMock).toHaveBeenCalledTimes(2));
     access.handlers.forEach((h) => h('ws-shared'));

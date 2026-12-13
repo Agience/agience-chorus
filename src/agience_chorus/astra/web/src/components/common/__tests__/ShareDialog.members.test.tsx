@@ -117,7 +117,7 @@ describe('ShareDialog — who has access, and whether an invite went', () => {
     expect(screen.getByText('bob@example.invalid')).toBeTruthy();
   });
 
-  it('says the kept list is being read again until the fresh one answers (BUG-134)', async () => {
+  it('says the kept list is being read again until the fresh one answers', async () => {
     const view = renderDialog();
     await waitFor(() => expect(screen.getByText('ann@example.invalid')).toBeTruthy());
     expect(screen.queryByText('Loading changes…')).toBeNull();

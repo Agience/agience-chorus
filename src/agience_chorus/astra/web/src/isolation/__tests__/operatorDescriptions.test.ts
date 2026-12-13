@@ -12,7 +12,7 @@ import { announceArtifactChange } from '@/constants/strings';
 const operator = (id: string) => ({ id, content_type: 'application/vnd.agience.operator+json',
                                     context: JSON.stringify({ title: `T ${id}` }) });
 
-// B-7099 (rc.14): the page kept what it read, but each page load read all 61 operators again,
+// The page kept what it read, but each page load read all 61 operators again,
 // about 20 reads each in one run, and the server refused them (429).
 describe('operator descriptions', () => {
   beforeEach(() => {

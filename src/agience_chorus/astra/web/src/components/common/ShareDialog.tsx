@@ -141,7 +141,7 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
   }, [open, workspaceId]);
 
   // Who it inherits access from (FR-030): the parents Origin's preview names, by the title the store
-  // gives each. Read-only for now; BUG-074 adds "blocked from" and the Admin switch here.
+  // gives each. Read-only: "blocked from" and the Admin switch are not offered here.
   useEffect(() => {
     if (!open || typeof item !== 'object') return;
     let cancelled = false;

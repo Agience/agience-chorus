@@ -1,4 +1,4 @@
-// B-5786: at phone width the search panel is the hidden pane, and / focused a box no one could see. With onShow,
+// At phone width the search panel is the hidden pane, and / focused a box no one could see. With onShow,
 // / shows the panel first and then focuses its box; without it, / focuses the box at once, as before.
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';

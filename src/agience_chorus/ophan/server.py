@@ -2063,7 +2063,7 @@ _STRIPE_WRITE_REFUSAL = (
     "operators are GET-only and write-capable reaches go through an ORGANON declaring `net.request`, "
     "gated by the discharge grant — see agience-pharos/working/OPHAN-STRIPE-TEKTON.md (organon "
     "`op.pay.session`). "
-    "Removed 2026-07-30 on John's ruling 'bring it into a tekton'."
+    "Payments belong in a tekton."
 )
 
 

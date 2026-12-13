@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { throttledReload } from '../throttledReload';
 
-// B-7099 (rc.13): each change to a listed workspace or collection read the whole list again, and a
+// Each change to a listed workspace or collection read the whole list again, and a
 // run's changes polled /core/roots and /core/visible several times a second until the server
 // refused them (429).
 describe('throttledReload', () => {

@@ -73,7 +73,7 @@ export default function CommandPalette({
   const { collections } = useCollections();
   const [recentItems, setRecentItems] = useState<RecentArtifact[]>([]);
   const { workspaces, openWorkspaceTab } = useWorkspaces();
-  // Same-name workspaces are told apart by the day they were made (BUG-001).
+  // Same-name workspaces are told apart by the day they were made.
   const labels = useMemo(() => workspaceLabels(workspaces), [workspaces]);
   const { selectedArtifactIds, extractInformationFromSelection } = useWorkspace();
   const { registerShortcut } = useShortcuts();

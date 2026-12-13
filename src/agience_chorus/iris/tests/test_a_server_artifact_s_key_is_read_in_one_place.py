@@ -1,5 +1,5 @@
 """A server artifact's credential is read in one place (`_server_auth`), so it can later move to its
-own secret artifact (John, 2026-11-12). Now: the access key sealed on the server artifact, else a
+own secret artifact. Now: the access key sealed on the server artifact, else a
 referenced secret, else none."""
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def test_a_server_tool_step_runs_through_op_mcp_call(monkeypatch):
 
 
 def test_a_server_tool_answers_the_tool_s_result_not_the_envelope(monkeypatch):
-    """B-1671: the step's output is the tool's result, so the run reads "pilot", not the
+    """The step's output is the tool's result, so the run reads "pilot", not the
     {"result": ...} envelope's fields; a tool's isError reaches the step."""
     async def call(server_id, method, params=None):
         return json.dumps({"result": {"content": [{"type": "text", "text": "pilot"}],

@@ -100,7 +100,7 @@ export function deleteCollection(id: string): Promise<void> {
   return deleteArtifact(id);
 }
 
-/** The grants on a resource (B-5087). Mantle lists them to an admin of the resource, and each row
+/** The grants on a resource. Mantle lists them to an admin of the resource, and each row
  * Origin's own record also holds takes Origin's view of it: the person's name, an invite's claims,
  * and a pending invite's address and sent time, which Origin gives only to an admin. A change or
  * revoke names only such a row, so its prior state is Origin's record (round 13, H2). A grant

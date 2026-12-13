@@ -291,8 +291,8 @@ function CollectionsPanel({ artifact }: { artifact: Artifact }) {
 	}));
 
 	const handleSelectCollections = async (collectionIds: string[]) => {
-		// Mantle makes the change against every container it is in, workspaces included (BUG-042),
-		// and answers where it is held now, so the panel shows its memberships at once (BUG-021).
+		// Mantle makes the change against every container it is in, workspaces included,
+		// and answers where it is held now, so the panel shows its memberships at once.
 		try {
 			const { items: [now], failed } = await changeMemberships([String(artifact.id)], { held: collectionIds });
 			if (failed.length) toast.error('Could not change every collection', { description: failed[0].detail });
@@ -931,7 +931,7 @@ export default function FloatingCardWindow(props: {
 		<div
 			ref={containerRef}
 			// The workspace's selection bar stands aside while a window is where the person works
-			// (`Browser`, BUG-019).
+			// (`Browser`).
 			data-floating-window=""
 			className={`fixed bg-white border border-gray-200 rounded-lg shadow-2xl overflow-hidden flex flex-col resize will-change-transform ${
 				dragRef.current.shiftHeld && dragRef.current.dragging ? 'ring-2 ring-blue-500' : ''
@@ -1018,7 +1018,7 @@ export default function FloatingCardWindow(props: {
 						</IconButton>
 					)}
 
-					{/* Copy ID: this artifact's own id, as every artifact's menu offers it (BUG-075). */}
+					{/* Copy ID: this artifact's own id, as every artifact's menu offers it. */}
 					{artifact && (
 					<IconButton
 						size="sm"

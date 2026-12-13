@@ -1,4 +1,4 @@
-"""A timer is armed on what its owner reads (John, 2026-11-10, Q9).
+"""A timer is armed on what its owner reads.
 
 A timer's settings are sealed under its owner's key, which only a live job grant opens for Lumen,
 and only for the artifacts it lists. Before arming there is no grant, so `timer_reach` names what
@@ -141,7 +141,7 @@ async def test_arming_reads_the_timer_on_its_job_grant(person):
 
 @pytest.mark.asyncio
 async def test_a_target_with_nothing_to_run_is_refused_before_origin_is_asked(person, monkeypatch):
-    """BUG-043 (2026-11-10): a timer armed on an empty workflow failed every run; it is refused at
+    """A timer armed on an empty workflow failed every run; it is refused at
     arming, in words, before anything is approved."""
     timer = {"timer": {"schedule": {"every_minutes": 60}, "target": {"artifact_id": "wf-empty"}}}
     monkeypatch.setitem(FULL, "t-2", (T.TIMER_TYPE, timer))
@@ -149,7 +149,7 @@ async def test_a_target_with_nothing_to_run_is_refused_before_origin_is_asked(pe
     with patch.object(L.httpx, "AsyncClient", Mantle().client()):
         out = json.loads(await L.timer_reach("t-2", {"t-2": timer, "wf-empty": {}}))
     assert "nothing to run" in out.get("error", "") and "resources" not in out
-    # The editor's "No steps yet": a workflow run block with no steps (BUG-043, reopened).
+    # The editor's "No steps yet": a workflow run block with no steps.
     no_steps = {"run": {"type": "workflow", "steps": []}}
     monkeypatch.setitem(FULL, "wf-empty", ("application/vnd.agience.transform+json", no_steps))
     with patch.object(L.httpx, "AsyncClient", Mantle().client()):
@@ -169,8 +169,8 @@ LINKED = {"run": {"type": "workflow", "steps": [
 
 @pytest.mark.asyncio
 async def test_a_run_s_reach_is_the_workflow_its_operators_and_the_items_it_links(person, monkeypatch):
-    """Run now's one-shot grant (John, 2026-11-10) reaches what the run touches; the links come
-    from the person's session, since a persona cannot list a link to a sealed item (BUG-051)."""
+    """Run now's one-shot grant reaches what the run touches; the links come
+    from the person's session, since a persona cannot list a link to a sealed item."""
     monkeypatch.setitem(FULL, "wf-l", ("application/vnd.agience.transform+json", {}))
     with patch.object(L.httpx, "AsyncClient", Mantle().client()):
         out = json.loads(await L.workflow_reach("wf-l", LINKED, {"s2.artifact_id": "note-1"}))

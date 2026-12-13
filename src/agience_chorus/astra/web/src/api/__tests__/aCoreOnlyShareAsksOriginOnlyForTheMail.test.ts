@@ -71,7 +71,7 @@ describe('a core-only item is shared at Mantle, and Origin only mails the invite
     expect(origin.map((s) => s.url.replace(/^.*\/auth\/me\/authority/, '')))
       .toEqual(['/invite-target', '/invites/i-1/mail'])
     // Origin's ledger does not hold C, so the mail names it.
-    // ... with what the invite grants, so the invite page names the role (BUG-134).
+    // ... with what the invite grants, so the invite page names the role.
     expect(origin[1].body).toMatchObject({ email: 'bob@x.test', token: 'tok-1',
                                            resource_id: 'C', actions: ['read'] })
   })

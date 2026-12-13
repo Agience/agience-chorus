@@ -1,5 +1,5 @@
 // The Key artifact's view (seraph `vnd.agience.key+json`), run as the host runs it: its collections
-// are chosen with the app's picker (BUG-075), and its expiry form offers what the host accepts.
+// are chosen with the app's picker, and its expiry form offers what the host accepts.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 // @ts-expect-error jsdom ships no declarations; this test uses its JSDOM constructor alone.

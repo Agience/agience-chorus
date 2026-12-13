@@ -1,4 +1,4 @@
-"""B-5834: the chat view's send button was an unnamed icon, and a running turn had no way to stop. The button is
+"""The chat view's send button was an unnamed icon, and a running turn had no way to stop. The button is
 named Send, a running turn shows Stop in its place, and Stop ends the wait: the question stays, and the answer of
 the stopped turn is dropped when it arrives."""
 from __future__ import annotations

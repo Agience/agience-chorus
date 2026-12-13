@@ -180,7 +180,7 @@ def test_remember_is_private_owner_scoped():
 
 
 def test_ember_shares_nothing():
-    """Ember shares nothing (John, 2026-11-02, review 11): sharing happens only in the person's own
+    """Ember shares nothing: sharing happens only in the person's own
     session. A memory stays private whatever `share` is asked, with or without consent."""
     s = _FakeStore()
     g.bootstrap(s)

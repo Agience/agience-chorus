@@ -122,8 +122,8 @@ def register_transform_operators(artifact_store, *, author: str = "ember-local")
     backfilled. Measured on 71/home: **0 of 48** carried an offer.
 
     The offer now goes to ``offer``, where the index reads it, and nothing is written to
-    ``context`` at all. John, 2026-08-25: *"context, offer, description, title — all the same
-    field. Tags or other properties are just collection edges."* So this writes ONE naming field
+    ``context`` at all. Context, offer, description and title are one naming field, and tags and
+    other properties are collection edges. So this writes ONE naming field
     and invents no second one; ``kind`` and ``symbol`` are properties of the operator and belong
     on edges rather than in a metadata blob.
 

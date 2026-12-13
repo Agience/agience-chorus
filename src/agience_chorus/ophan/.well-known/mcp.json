@@ -115,8 +115,8 @@
   },
   "_secrets_note": [
     "NO SECRET IS CONFIGURED BY ENVIRONMENT. `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` were",
-    "listed here as required env and are removed (2026-07-30, John: 'This needs to be handled by",
-    "proper secret handling'). A secret in a persona's environment has no owner, no grant, no",
+    "listed here as required env and are removed: secrets need proper",
+    "secret handling. A secret in a persona's environment has no owner, no grant, no",
     "delegation and no audit on the read, and its absence is indistinguishable from 'not configured'.",
     "The webhook signing secret resolves from a stored secret artifact under a delegation — see",
     "`_resolve_stripe_webhook_secret` in server.py. The removed `AGIENCE_API_URI`/`AGIENCE_API_KEY`",

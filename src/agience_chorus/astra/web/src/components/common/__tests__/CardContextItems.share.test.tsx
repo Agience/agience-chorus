@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { Artifact } from '@/context/workspace/workspace.types';
 import type { ContentTypeDefinition } from '@/registry/content-types';
 
-// FR-030 (John, 2026-11-14): "Should be able to share any artifact." Every artifact's context menu
+// FR-030: "Should be able to share any artifact." Every artifact's context menu
 // offers Share, which opens the one first-party Share dialog for that artifact's own id; no host
 // handles it, and any type gets it, whatever actions it declares.
 vi.mock('../../ui/context-menu', () => ({

@@ -169,7 +169,7 @@ export function addItemToContainer(
  */
 /**
  * Invoke a workflow as the person, through Crystal, with the workflow as their session reads it
- * (`context`): the path a timer's firing takes, so its steps may reach any persona (BUG-044).
+ * (`context`): the path a timer's firing takes, so its steps may reach any persona.
  */
 export function invokeWithContext(
   artifactId: string,
@@ -182,7 +182,7 @@ export function invokeWithContext(
 /**
  * A workflow's typed links, `{relationship: item id}`, as the person's own session lists them: a
  * persona's delegation cannot list a link to an item it cannot open, so the reach a run or a timer
- * asks for comes from here (BUG-051).
+ * asks for comes from here.
  */
 export async function listLinks(artifactId: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};

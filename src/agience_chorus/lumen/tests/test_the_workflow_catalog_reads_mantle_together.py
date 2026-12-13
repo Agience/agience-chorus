@@ -1,6 +1,6 @@
 """The workflow view shows a workflow's steps once workflow_catalog answers, and the drive gives it 10 s.
 The catalog's Mantle reads do not depend on one another, so it asks them together: on a busy node its
-answer takes as long as the slowest read, not the sum of them (B-1871)."""
+answer takes as long as the slowest read, not the sum of them."""
 import asyncio
 import json
 

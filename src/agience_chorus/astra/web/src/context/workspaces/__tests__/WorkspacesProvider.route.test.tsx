@@ -112,7 +112,7 @@ function renderAt(url: string) {
 }
 
 describe('WorkspacesProvider route and selection', () => {
-  // BUG-103, rc.13 home acceptance 2: a tab switch replaced the route, so Back left the app.
+  // A tab switch that replaced the route would make Back leave the app.
   it('keeps each open workspace in the history: Back returns to the first, Forward to the second', async () => {
     listWorkspacesMock.mockResolvedValue([inbox, wsB]);
     renderAt('/');

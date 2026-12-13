@@ -1,4 +1,4 @@
-// B-5837: saving the header title showed only a 10 px dot. The save says itself in words, in a status region a
+// Saving the header title showed only a 10 px dot. The save says itself in words, in a status region a
 // screen reader reads: Saving…, then Saved for a few seconds, or Not saved.
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';

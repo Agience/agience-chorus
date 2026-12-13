@@ -1,4 +1,4 @@
-// BUG-016 (2026-11-10): every workspace the person reaches and has not docked, their own and those
+// Every workspace the person reaches and has not docked, their own and those
 // shared with them, is offered by name, since search returns no workspace.
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';

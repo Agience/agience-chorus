@@ -1,5 +1,5 @@
 /**
- * A timer's job grant, approved or stopped at Origin's own page (John, 2026-11-10).
+ * A timer's job grant, approved or stopped at Origin's own page.
  *
  * A timer runs on a job grant the person makes at Origin, in their Origin session with a step-up:
  * job `lumen.timer.<timer id>`, over their own key, reaching only what the timer runs. The app
@@ -78,7 +78,7 @@ export function approveTimerAtOrigin(timerId: string, reach: string[], title: st
 
 export const RUN_JOB_PREFIX = 'lumen.run.';
 
-/** A workflow's one run, now (John, 2026-11-10): the job name and the id of the one-shot grant the
+/** A workflow's one run, now: the job name and the id of the one-shot grant the
  *  person approves at Origin for it. Origin bounds it to minutes and a single run. */
 export async function approveRunAtOrigin(workflowId: string, reach: string[], title: string): Promise<{ job: string; grantId: string }> {
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('');

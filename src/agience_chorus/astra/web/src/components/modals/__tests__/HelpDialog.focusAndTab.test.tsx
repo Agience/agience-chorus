@@ -1,4 +1,4 @@
-// B-5805: closing the shortcuts panel opened from Help left focus on the page behind both dialogs, and Help reopened
+// Closing the shortcuts panel opened from Help left focus on the page behind both dialogs, and Help reopened
 // on the tab it was closed on.
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';

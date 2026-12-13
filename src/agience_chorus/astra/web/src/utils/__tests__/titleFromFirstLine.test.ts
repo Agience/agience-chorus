@@ -1,5 +1,5 @@
 // A new artifact named after its type takes its name from its first line once it has one, and a
-// name the person typed is never replaced (B-6152).
+// name the person typed is never replaced.
 import { describe, it, expect } from 'vitest';
 import { TITLED_BY, firstLine, titleFromFirstLine } from '../titleFromFirstLine';
 

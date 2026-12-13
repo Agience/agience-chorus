@@ -23,8 +23,8 @@ function firstExisting(paths: Array<string | undefined>): string | undefined {
 const DEV_ORIGIN = process.env.VITE_DEV_ORIGIN ?? 'http://127.0.0.1:8080'
 
 // The footer shows the platform release this build is for and the agience-chorus commit it was
-// built from, both as they appear on GitHub [John, 2026-11-09; replaces 2026-09-13's own cadence
-// for the facet]. `plugins/build-info.ts` is the one place either is read; `package.json`'s
+// built from, both as they appear on GitHub.
+// `plugins/build-info.ts` is the one place either is read; `package.json`'s
 // `version` is not displayed anywhere. A build that is not a platform release shows `dev`.
 const BUILD = buildInfo(process.env)
 const APP_BUILD_TIME: string = new Date().toISOString()

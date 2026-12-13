@@ -34,8 +34,13 @@ describe('a search', () => {
     expect(vi.mocked(get).mock.calls[0][1]).toEqual({ params: { q: '131026 tag:alphatest type:text/markdown' } });
   });
 
-  it('answers a picker the ids it finds, of the types asked', async () => {
-    expect(await searchChoices('plan', ['text/plain'])).toEqual(['r1', 'r2']);
-    expect(vi.mocked(get).mock.calls[0][1]).toEqual({ params: { q: 'plan type:text/plain' } });
+  it('answers a picker the ids it finds, of the types asked: titles holding the text first', async () => {
+    vi.mocked(get).mockImplementation((async (url: string) => (url.startsWith('/core/visible')
+      ? { items: [node('board')] } : { items: [node('r1'), node('r2')] })) as never);
+    expect(await searchChoices('boar', ['text/plain'])).toEqual(['board', 'r1', 'r2']);
+    const urls = vi.mocked(get).mock.calls.map((c) => c[0]);
+    expect(urls).toContain('/core/visible?content_type=text%2Fplain&action=read&named=boar');
+    expect(vi.mocked(get).mock.calls.find((c) => c[0] === '/core/search')?.[1])
+      .toEqual({ params: { q: 'boar type:text/plain' } });
   });
 });

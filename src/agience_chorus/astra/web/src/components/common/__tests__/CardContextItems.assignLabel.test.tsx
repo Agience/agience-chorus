@@ -1,5 +1,5 @@
 // The right-click menu names adding to collections as the selection toolbar and the open artifact
-// do (B-6150); MultiCardToolbar.labels and FloatingCardWindow.collections check those two.
+// do; MultiCardToolbar.labels and FloatingCardWindow.collections check those two.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 

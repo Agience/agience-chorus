@@ -331,7 +331,7 @@ export default function Browser({
     activeSource?.type === 'workspace' &&
     stackedArtifacts.sections.length > 0;
   // The bar acts on the workspace grid's selection, so it stands aside while the person works in a
-  // window over the grid: BUG-019, 2026-11-10, a right-click in a collection window showed
+  // window over the grid: otherwise a right-click in a collection window showed
   // "1 selected" for the collection selected in the grid behind it, and "Assign to Collections"
   // nested the collection instead of the card clicked.
   const windowInUse = useWindowInUse();
@@ -417,7 +417,7 @@ export default function Browser({
   }, []);
 
   // Where the selection is held, as Mantle reads it: containers holding all of it are ticked,
-  // those holding some show as mixed (BUG-042: workspaces included). The picker opens on it.
+  // those holding some show as mixed (workspaces included). The picker opens on it.
   const [assignHeld, setAssignHeld] = useState<{ all: string[]; some: string[] } | null>(null);
   useEffect(() => {
     setAssignHeld(null);
@@ -654,7 +654,7 @@ export default function Browser({
   // [+] creates a new workspace (the backend indexes its container artifact for search),
   // then switches to the new workspace. No card is dropped into the current workspace.
   // A failed create is already toasted by WorkspacesProvider.createWorkspace.
-  // One create at a time (BUG-058, 2026-11-10: a second click while the first was on its way made
+  // One create at a time (a second click while the first was on its way made
   // a second workspace).
   // [+] asks for the name first; one left blank is named by Mantle, numbered against the
   // person's other workspaces.
@@ -679,7 +679,7 @@ export default function Browser({
     }
   }, [createWorkspace, setActiveWorkspaceId]);
 
-  // BUG-075: "Add to workspace" asks which workspace and links the artifact there.
+  // "Add to workspace" asks which workspace and links the artifact there.
   const { addToWorkspace, picker: addToWorkspacePicker } = useAddToWorkspace();
 
   // "New artifact" from the no-source empty state: dock the Inbox (its id is the user id),
@@ -942,7 +942,7 @@ export default function Browser({
     }
   }, [activeWorkspace, artifacts, browserPrefs, createWorkspace, createWorkspaceFromDroppedArtifacts, displayedArtifacts, dockedWorkspaceTabIdsPref, resolveDroppedIds, searchResultArtifacts, setActiveWorkspaceId, sourceArtifacts, updateArtifact, updatePreferences, workspaces]);
 
-  // A workspace is deleted from its tab (BUG-039, 2026-11-10: no control anywhere deleted one, so
+  // A workspace is deleted from its tab (no control anywhere deleted one, so
   // stray "Untitled Workspace"s could not be removed). What it holds is detached, not destroyed
   // (`DELETE /artifacts/{id}` without `cascade`), and the Inbox is never offered.
   const handleDeleteWorkspace = useCallback(async (id: string) => {
@@ -993,7 +993,7 @@ export default function Browser({
   }, [browserPrefs, dangerConfirm, deleteWorkspace, dockedWorkspaceTabIdsPref, inboxPending, inboxWorkspaceId, openWorkspaceTab, restoreWorkspace, updatePreferences, workspaces]);
 
   // Artifacts dropped on a workspace's tab go into that workspace, and out of the open one when they
-  // came from it (BUG-018, 2026-11-10: a drop on a tab fell through to the tab bar, which made a new
+  // came from it (a drop on a tab fell through to the tab bar, which made a new
   // workspace of them, so the card seemed moved and the workspace named never held it). A workspace
   // card dropped on a tab is docked as before.
   const handleDropOnTab = useCallback(async (targetId: string, draggedIds: string[]) => {

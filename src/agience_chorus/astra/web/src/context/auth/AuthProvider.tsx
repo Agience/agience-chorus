@@ -7,6 +7,7 @@ import { AuthContext } from './AuthContext';
 import { consumeSpState } from '@/display-state/spState';
 import { forgetMantleToken } from '../../auth/mantleToken';
 import { originFreshSignInUrl } from '../../auth/originSignIn';
+import { rememberSignedOut, signInReason } from '../../auth/sessionEnd';
 
 const { originUri, clientId: CLIENT_ID } = getRuntimeConfig();
 // Without a trailing slash: in local development `originUri` is `/` (Origin through the dev server),
@@ -134,7 +135,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       params.set('setup_operator_token', setupOperatorToken);
     }
     // Why the person is signing in (a session that ended): Origin's sign-in page says so.
-    const reason = new URLSearchParams(window.location.search).get('reason');
+    const reason = signInReason(window.location.search);
     if (reason) params.set('reason', reason);
 
     window.location.href = `${ORIGIN_URI}/auth/authorize?${params.toString()}`;
@@ -142,6 +143,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const logout = () => {
     clearToken();
+    // The sign-in page that follows says the person signed out (auth/sessionEnd).
+    rememberSignedOut();
     // As a service provider, signing out here alone is undone at once: the IdP still holds a session
     // and hands a new token back on the next visit. End that session too; the IdP returns only to an
     // address it lists, which this app's root is. The signed-in state is left as it is while the

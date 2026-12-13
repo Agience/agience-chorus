@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import WorkspaceDetailModal from '../WorkspaceDetailModal';
 
-describe('WorkspaceDetailModal, creating (BUG-001: a new workspace is named first)', () => {
+describe('WorkspaceDetailModal, creating (a new workspace is named first)', () => {
   it('offers the name it is given, and creates with the name typed', () => {
     const onSave = vi.fn();
     render(

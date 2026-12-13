@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// B-5828: an owner sets, changes and clears a member's role and share expiry in the Share dialog's
+// An owner sets, changes and clears a member's role and share expiry in the Share dialog's
 // People with access rows. An invite is not changed, and the caller does not edit their own row.
 vi.mock('@/api/api', () => ({ post: vi.fn() }));
 const listGrantsMock = vi.fn();

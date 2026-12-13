@@ -115,11 +115,13 @@ export async function coreRoots(contentType?: string): Promise<ArtifactResponse[
 }
 
 /** Every node of any of `contentTypes` the person may do `action` to, nested ones included, each
- *  once: what a picker offers. */
-export async function coreVisible(contentTypes: string[], action: string = 'read'): Promise<ArtifactResponse[]> {
+ *  once: what a picker offers. With `named`, only those whose title holds that text, case aside. */
+export async function coreVisible(contentTypes: string[], action: string = 'read',
+                                  named?: string): Promise<ArtifactResponse[]> {
   const params = new URLSearchParams();
   contentTypes.forEach((t) => params.append('content_type', t));
   params.set('action', action);
+  if (named?.trim()) params.set('named', named.trim());
   const { items } = await get<{ items: CoreNode[] }>(`/core/visible?${params.toString()}`);
   return items.map(asArtifact);
 }

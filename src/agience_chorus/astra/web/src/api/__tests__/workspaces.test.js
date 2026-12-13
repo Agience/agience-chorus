@@ -38,7 +38,7 @@ describe('api/workspaces', () => {
     vi.resetAllMocks();
   });
 
-  // BUG-119: the list is Mantle's alone. It makes no Crystal call, so a slow or refusing Crystal
+  // The list is Mantle's alone. It makes no Crystal call, so a slow or refusing Crystal
   // cannot hold back the tabs or blank their names.
   it('listWorkspaces reads Mantle only and makes no /types or /marks call', async () => {
     get.mockResolvedValueOnce({ items: [node('w1', { title: 'Inbox' })] });

@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { useCreateRequests } from '../useCreateRequests';
 import { requestCreate } from '@/constants/strings';
 
-describe('useCreateRequests (B-6015)', () => {
+describe('useCreateRequests', () => {
   it('hands each create request to its handler while mounted, and none after', () => {
     const onCreate = vi.fn();
     const { unmount } = renderHook(() => useCreateRequests(onCreate));

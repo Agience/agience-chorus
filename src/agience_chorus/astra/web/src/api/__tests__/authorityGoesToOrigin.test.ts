@@ -1,5 +1,5 @@
 /**
- * Review 12, John's decision 1: authority changes happen at Origin.
+ * Authority changes happen at Origin.
  *
  * The web app sends Mantle a token that reads and writes content but changes no authority. A grant,
  * an invite, a deny or its revocation goes from the web app straight to Origin, in the person's

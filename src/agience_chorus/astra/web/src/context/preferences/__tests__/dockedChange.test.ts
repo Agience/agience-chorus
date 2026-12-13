@@ -1,4 +1,4 @@
-// BUG-016 (2026-11-10): a tab with an older docked list wrote it back and undocked what another
+// A tab with an older docked list wrote it back and undocked what another
 // tab had docked since. A change is applied as this page's additions and removals, to the server's
 // list as it is now.
 import { describe, expect, it } from 'vitest';

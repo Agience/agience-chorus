@@ -1,6 +1,6 @@
 """Record absorption — the colimit of records that are the same THING.
 
-Split out of `src/junction/tekton_colimit.py` on 2026-08-25 under John's ruling. That module could
+Split out of `src/junction/tekton_colimit.py`. That module could
 not import (`mantle_common` was never tracked), nothing referenced it, and it had no test. This is
 its pure half, which the original had already isolated behind an explicit banner: *"Everything with
 side effects lives in the organon half below."* The organon half is not in the tree; it is set down

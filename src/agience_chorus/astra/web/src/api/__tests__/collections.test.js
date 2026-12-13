@@ -143,7 +143,7 @@ describe('api/collections', () => {
     vi.unstubAllGlobals();
   });
 
-  it('listGrants reads Origin\'s own record where Mantle lists nothing to the caller (B-5087)', async () => {
+  it('listGrants reads Origin\'s own record where Mantle lists nothing to the caller', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ grants: [
       { grant_id: 's1', grantee_id: 'u-1', grantee_type: 'user', actions: ['read'] }] }),
       { status: 200 }));

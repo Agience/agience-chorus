@@ -94,7 +94,7 @@ vi.mock('@/api/collections', () => ({
 }));
 
 describe('FloatingCardWindow Edit', () => {
-  // BUG-120/076 (B-7464): a Viewer of a shared collection was offered Edit, which the server refuses.
+  // A Viewer of a shared collection was offered Edit, which the server refuses.
   it('offers Edit only when the caller may change the artifact', async () => {
     const { unmount } = render(<FloatingCardWindow artifactId="mine" zIndex={10} onClose={() => {}} />);
     expect(await screen.findByTitle('Edit')).toBeInTheDocument();

@@ -37,7 +37,7 @@ describe('MainHeader — narrow', () => {
     expect(screen.queryByTitle('Trash')).toBeNull();
   });
 
-  it('offers a Viewer no Share workspace, narrow or wide (BUG-076)', () => {
+  it('offers a Viewer no Share workspace, narrow or wide', () => {
     allowed = ['read'];
     try {
       const { unmount } = render(<MemoryRouter><HeaderBar activeSource={null} narrowPanel="right" onNarrowPanelChange={() => {}} /></MemoryRouter>);
@@ -56,7 +56,7 @@ describe('MainHeader — narrow', () => {
     expect(await screen.findByRole('menuitem', { name: 'Workspace details' })).toBeTruthy();
   });
 
-  it('links to the approvals page from the user menu, narrow and wide (B-6180)', async () => {
+  it('links to the approvals page from the user menu, narrow and wide', async () => {
     const { unmount } = render(<MemoryRouter><HeaderBar activeSource={null} narrowPanel="right" onNarrowPanelChange={() => {}} /></MemoryRouter>);
     fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' });
     const narrow = await screen.findByRole('menuitem', { name: 'Approvals' });
@@ -68,7 +68,7 @@ describe('MainHeader — narrow', () => {
     expect(wide.getAttribute('href')).toMatch(/\/approvals$/);
   });
 
-  it('offers no Dark mode control, narrow or wide, while no dark theme exists (B-5861)', async () => {
+  it('offers no Dark mode control, narrow or wide, while no dark theme exists', async () => {
     const { unmount } = render(<MemoryRouter><HeaderBar activeSource={null} narrowPanel="right" onNarrowPanelChange={() => {}} /></MemoryRouter>);
     fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' });
     expect(await screen.findByRole('menuitem', { name: /Trash/ })).toBeTruthy();

@@ -115,7 +115,7 @@ def _job_reach() -> Optional[frozenset]:
     lists (`job_reach`), and through them what they hold. None for a delegation that is not
     narrowed, which opens what its person may read.
 
-    A narrowed delegation opens no person's content key outside its job grant (John, 2026-11-10),
+    A narrowed delegation opens no person's content key outside its job grant,
     so Sage asks for no body it may not open. The claims are read from the token the middleware
     has already verified; Mantle still decides every read.
     """
@@ -462,7 +462,7 @@ async def browse_collections(limit: int = 20) -> str:
     """
     async with httpx.AsyncClient() as client:
         # Collections only, as the tool says: unfiltered, it read every artifact the caller reaches
-        # (BUG-051, 2026-11-10).
+        #.
         resp = await client.get(
             f"{MANTLE_URI}/artifacts/visible",
             headers=_require_user_headers(),
@@ -566,7 +566,7 @@ def _grounded_extract(evidence: list[dict]) -> tuple[str, list[str]]:
 
 
 #: Containers whose evidence is what they hold: a step's evidence names a collection as readily as
-#: a note (BUG-052, 2026-11-10: "answer from" a collection cited the collection, with no text).
+#: a note ("answer from" a collection cited the collection, with no text).
 _CONTAINER_TYPES = frozenset({"application/vnd.agience.collection+json",
                               "application/vnd.agience.workspace+json"})
 
@@ -769,8 +769,7 @@ async def ask(
         workspace_id: Optional workspace to scope cited-card fetches.
         artifact_ids: Optional list of card IDs to use as grounding context.
         evidence: One item to answer from, as a workflow step links it ("Answer from my notes"
-            inside a workflow answers from the items linked to it, which its grant lists; John,
-            2026-11-10, BUG-052). Added to `artifact_ids`.
+            inside a workflow answers from the items linked to it, which its grant lists). Added to `artifact_ids`.
         input: The question, by the name steps made before 2026-11-10 gave it.
     """
     question = (question or input or "").strip()

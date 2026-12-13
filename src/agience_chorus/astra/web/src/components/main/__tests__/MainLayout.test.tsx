@@ -215,7 +215,7 @@ afterEach(() => {
 });
 
 describe('MainLayout', () => {
-  // John, 2026-10-31: a created card is always kept. A new card closed untouched was discarded a
+  // A created card is always kept. A new card closed untouched was discarded a
   // second later, and read in production as a card that disappeared.
   it('keeps a new card closed without a change', async () => {
     const card = { id: 'new-artifact-1', content: '', context: JSON.stringify({ title: 'Untitled Text' }), state: 'live' } as Artifact;

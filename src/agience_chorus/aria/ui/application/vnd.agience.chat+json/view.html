@@ -292,7 +292,7 @@ async function sendTurn(messages) {
     // Prefer context-embedded workspace_id; fall back to host-provided workspaceId
     // so picker-created chats (no context yet) still get workspace-scoped deltas.
     const workspaceId = (c.chat && c.chat.workspace_id) || (_hostCtx.agience && _hostCtx.agience.workspaceId) || undefined;
-    // Answered from the person's own notes (BUG-036): the host asks Sage's grounded `ask`, which
+    // Answered from the person's own notes: the host asks Sage's grounded `ask`, which
     // returns cited extracts or says why it found none. No model writes the reply.
     const question = (messages.filter(m => m.role === 'user').pop() || {}).content || '';
     const result = await sendRpc('tools/call', {

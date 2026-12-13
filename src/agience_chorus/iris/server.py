@@ -1269,7 +1269,7 @@ def _mcp_exchange(endpoint: str, method: str, params: dict, auth: Optional[str])
 async def _server_auth(client: httpx.AsyncClient, context: dict, server_artifact_id: str,
                        endpoint: str) -> Optional[str]:
     """The one place a server artifact's credential is read, so where it lives can change here alone
-    (John, 2026-11-12: later, secrets become their own artifact that servers reference).
+    (later, secrets become their own artifact that servers reference).
 
     Now: the `access_key` sealed on the server artifact itself, which travels with the artifact to
     whoever it is shared with; or a referenced secret (`transport.secret_id`), released for this

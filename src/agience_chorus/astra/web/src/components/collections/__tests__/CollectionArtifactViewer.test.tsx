@@ -109,7 +109,7 @@ describe('CollectionArtifactViewer remove and delete', () => {
     expect(screen.getByTitle('New artifact in this workspace')).toBeTruthy();
   });
 
-  it('offers a Viewer no New artifact: Mantle does not allow them to create in it (BUG-120)', async () => {
+  it('offers a Viewer no New artifact: Mantle does not allow them to create in it', async () => {
     render(<CollectionArtifactViewer artifact={{ ...collection, allowed_actions: ['read'] } as Artifact} />);
     expect(await screen.findByTestId('grid')).toBeTruthy();
     expect(screen.queryByTitle(/^New artifact in this/)).toBeNull();

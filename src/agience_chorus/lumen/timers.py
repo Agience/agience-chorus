@@ -16,7 +16,7 @@ A timer is a `vnd.agience.timer+json` card:
     context.timer_state = {"last_run", "last_status", "last_error", "runs"}   # written by the operator
 
 Nobody is signed in when a timer fires, so it runs on a job grant its owner makes at Origin when
-they arm it (John, 2026-11-10): job `lumen.timer.<timer id>`, over the owner's own key, naming what
+they arm it: job `lumen.timer.<timer id>`, over the owner's own key, naming what
 the timer reaches (`reach`, from `reach` below) and nothing else, approved at Origin's own page with
 a step-up. Lumen keeps the grant's id, never a key. Each firing asks Origin, on Lumen's own key, for
 two delegations under the grant (`POST /internal/job-delegation`): one narrowed to Lumen, exchanged
@@ -155,8 +155,8 @@ def is_due(schedule: Dict[str, Any], last_run: Optional[str], now: datetime) -> 
     if "every_minutes" in s:
         return last is None or now - last >= timedelta(minutes=s["every_minutes"])
     if "at" in s:
-        # Once, at its time: again only if its time was moved past its last run (BUG-041,
-        # 2026-11-10: a once-timer saved for a later time while armed never ran again).
+        # Once, at its time: again only if its time was moved past its last run
+        # (otherwise a once-timer saved for a later time while armed never ran again).
         at = _parse_time(s["at"])
         return now >= at and (last is None or last < at)
     hh, mm = (int(x) for x in str(s["daily_at"]).split(":"))
@@ -231,7 +231,7 @@ def reach(timer_id: str, spec: Dict[str, Any], workflow: Optional[Dict[str, Any]
     """Every item a timer's grant must reach, in order, once each: the timer itself (its state is
     written back), its target, where it records runs and raises failures, the container whose
     changes fire it (what is inside is reached through it), and for a workflow each operator a step
-    invokes and each artifact a step links. Never its workspace (BUG-035): the
+    invokes and each artifact a step links. Never its workspace: the
     grant reaches what the timer runs and nothing beside it. A card made before steps were
     operators calls persona tools directly (`tools`, as (server, tool)); each one the platform
     offers as an operator (`platform`) needs that operator, so it is reached too. The owner approves
@@ -407,7 +407,7 @@ def fire_due(store: Store, http: Http, mantle: str, crystal: str, now: datetime,
                     continue
             elif entry.get("schedule") and not is_due(entry["schedule"], entry.get("last_run"), now):
                 # The card is read again now and then, so a schedule saved while armed is taken
-                # up (BUG-041: one saved after arming was never seen).
+                # up (one saved after arming was never seen).
                 checked = entry.get("checked_at") or entry.get("armed_at")
                 if not checked or now - _parse_time(checked) < PAUSED_RECHECK:
                     report[timer_id] = "not due"

@@ -1,23 +1,23 @@
 """A concrete distributed network on the communication plane — it works everywhere (a LAN for co-located
 devices and the internet for remote ones), and it addresses any artifact (a group collection or an
-individual ember, direct). John's phone is a chat facet onto his assistant, not a node. Every unit shown.
+individual ember, direct). Ann's phone is a chat facet onto her assistant, not a node. Every unit shown.
 Diagrams: `_scratch/comms-network.md`. L2 scenario of `TEST-ARCHITECTURE.md`.
 
 The units:
   Embers (plane nodes) and the carriers they sit on:
-    coordinator-45   John's site (node 45)      lan, net    local coordinator — bridges LAN and internet
-    deskbot          John's site, local device  lan         LAN-only (no internet at all)
-    assistant-71     node 71                    net         John's personal assistant
+    coordinator-45   Ann's site (node 45)      lan, net    local coordinator — bridges LAN and internet
+    deskbot          Ann's site, local device  lan         LAN-only (no internet at all)
+    assistant-71     node 71                    net         Ann's personal assistant
     alice            an associate's home        net         a collaborator (another continent)
     cloud            a cloud VPS                net         the public interface
   Facet (a view, not a node):
-    phone            John's phone — a chat view onto assistant-71 (rides its keys/groups). "Just chat."
+    phone            Ann's phone — a chat view onto assistant-71 (rides its keys/groups). "Just chat."
 
-  Carriers:  lan (John's local network: coordinator-45 + deskbot) · net (the internet: everyone else)
+  Carriers:  lan (Ann's local network: coordinator-45 + deskbot) · net (the internet: everyone else)
   coordinator-45 is on both — its `reconcile()` carries leaves between the LAN and the internet.
 
 The groups (collection artifacts) and the ember address (agent artifact):
-  home     = {coordinator-45, deskbot}                 — John's local devices
+  home     = {coordinator-45, deskbot}                 — Ann's local devices
   project  = {coordinator-45, assistant-71, alice}     — the collaboration
   public   = {cloud}                                   — the world interface
   <assistant-71>  the ember's own address              — a direct message target (a group of one)
@@ -90,7 +90,7 @@ def _rx(embers, node):
 
 def test_works_everywhere_groups_and_direct_ember_targets():
     kr, lc, subs, embers = _build()
-    phone = ChatFacet(embers["assistant-71"], "assistant-71")     # John's phone = chat view on his assistant
+    phone = ChatFacet(embers["assistant-71"], "assistant-71")     # Ann's phone = chat view on her assistant
 
     embers["coordinator-45"].send("home", {"m": "lights on"})            # group, on the LAN
     embers["coordinator-45"].send("project", {"m": "kickoff Monday"})    # group, across the internet
@@ -110,10 +110,10 @@ def test_works_everywhere_groups_and_direct_ember_targets():
     assert {n for n in embers if "kickoff Monday" in _rx(embers, n)} == {"coordinator-45", "assistant-71", "alice"}
     assert {n for n in embers if "check the logs" in _rx(embers, n)} == {"assistant-71"}
 
-    # The phone is just chat: it views the assistant — John sees the project message and his direct
+    # The phone is just chat: it views the assistant — Ann sees the project message and her direct
     # message. It is not a node and holds no keys of its own.
     assert phone.chat() == ["check the logs", "kickoff Monday"]
-    phone.say("project", "on my way")                            # John replies from his phone, through 71
+    phone.say("project", "on my way")                            # Ann replies from her phone, through 71
     _converge(embers)
     assert "on my way" in _rx(embers, "alice")
 

@@ -22,7 +22,7 @@ vi.mock('../../api/authority', () => ({
   inviteContext: (...args: unknown[]) => contextMock(...args),
 }));
 
-// The roles Mantle offers, which name an invite's actions (BUG-134).
+// The roles Mantle offers, which name an invite's actions.
 vi.mock('../../api/collections', async (orig) => ({
   ...(await orig<typeof import('../../api/collections')>()),
   listRoles: () => rolesMock(),
@@ -76,7 +76,7 @@ describe('InviteClaimPage', () => {
     expect(screen.queryByText('read')).not.toBeInTheDocument();
   });
 
-  it('names the item by the name its owner confirmed, not its id, when Origin gives one (BUG-134)', async () => {
+  it('names the item by the name its owner confirmed, not its id, when Origin gives one', async () => {
     contextMock.mockResolvedValue({ invite_id: 'inv-1', resource_id: 'col-42', resource_name: 'Team plans',
                                    actions: ['read'], state: 'active', for_you: true });
     rolesMock.mockResolvedValue([{ name: 'viewer', actions: ['read'] }]);

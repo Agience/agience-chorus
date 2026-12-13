@@ -1,4 +1,4 @@
-// BUG-014 (2026-11-10): Assign to Collections could not target a workspace, so an artifact could not
+// Assign to Collections could not target a workspace, so an artifact could not
 // be placed into a workspace shared with the person. Workspaces they may add to are offered too.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -33,7 +33,7 @@ describe('Assign to Collections', () => {
     // Collections first, then the workspaces.
     expect(screen.getAllByRole('checkbox').map(b => b.textContent).findIndex(t => t?.includes('Notes')))
       .toBeLessThan(screen.getAllByRole('checkbox').map(b => b.textContent).findIndex(t => t?.includes('Agience')));
-    // Two of one name are told apart by whose they are (BUG-042).
+    // Two of one name are told apart by whose they are.
     const [row, mine] = screen.getAllByText('Agience').map(e => e.closest('button') as HTMLButtonElement);
     expect(row.textContent).toContain('Workspace · shared with you');
     expect(mine.textContent).toContain('Workspace');

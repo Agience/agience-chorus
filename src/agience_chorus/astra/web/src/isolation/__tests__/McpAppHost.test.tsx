@@ -213,7 +213,7 @@ describe('McpAppHost', () => {
     });
 
     it('loads the view host, never a srcdoc, which would inherit the app page CSP', () => {
-      // BUG-007, 2026-11-10: a srcdoc frame inherits `script-src 'self'` from the app's page, and
+      // A srcdoc frame inherits `script-src 'self'` from the app's page, and
       // every view's inline script and handler was refused in production; jsdom enforces no CSP.
       const { container } = render(<McpAppHost artifact={makeArtifact()} html="<p>hi</p>" />);
       const iframe = container.querySelector('iframe')!;
@@ -706,7 +706,7 @@ describe('McpAppHost', () => {
     });
   });
 
-  describe('ask_notes (BUG-036)', () => {
+  describe('ask_notes', () => {
     it("asks Sage's grounded ask for a Chat, and only for a Chat", async () => {
       proxyToolCallMock.mockResolvedValue({ content: [{ type: 'text', text: '{"answer": "x", "citations": ["a1"]}' }] });
       const chat = makeArtifact({ id: 'c1', collection_id: 'ws-1', content_type: 'application/vnd.agience.chat+json' });
@@ -731,8 +731,8 @@ describe('McpAppHost', () => {
   });
 
   describe('run_now', () => {
-    // John, 2026-11-10: Run now takes a one-shot grant over what the run reaches, approved at Origin;
-    // the links come from the person's session (BUG-051), and Lumen runs it on that grant.
+    // Run now takes a one-shot grant over what the run reaches, approved at Origin;
+    // the links come from the person's session, and Lumen runs it on that grant.
     it('shows the run’s reach, has it approved for one run at Origin, and hands Lumen the grant', async () => {
       listLinksMock.mockResolvedValueOnce({ 's2.artifact_id': 'note-1' });
       proxyToolCallMock.mockImplementation(async (name: string) => ({ content: [{ type: 'text', text: JSON.stringify(
@@ -750,7 +750,7 @@ describe('McpAppHost', () => {
         { workflow_id: 'wf-1', job: 'lumen.run.wf-1.ab12', job_grant: 'jg-r', context: ctx }, 'lumen');
     });
 
-    it('names what the run reaches by title in its confirm, with no raw JSON or ids (B-2100)', async () => {
+    it('names what the run reaches by title in its confirm, with no raw JSON or ids', async () => {
       listLinksMock.mockResolvedValueOnce({ 's2.artifact_id': 'note-1' });
       proxyToolCallMock.mockImplementation(async (name: string) => ({ content: [{ type: 'text', text: JSON.stringify(
         name === 'workflow_reach' ? { resources: ['wf-1', 'op-read', 'note-1', 'gone-9'] } : { status: 'completed' }) }] }));
@@ -787,7 +787,7 @@ describe('McpAppHost', () => {
   });
 
   describe('invoke_self', () => {
-    // BUG-044 (2026-11-10): "Run now" goes through Crystal as the person, as a timer's firing does,
+    // "Run now" goes through Crystal as the person, as a timer's firing does,
     // so each step reaches the persona that serves it; only the view's own artifact.
     it('invokes the workflow of the view itself through Crystal, with its context', async () => {
       invokeWithContextMock.mockResolvedValue({ content: [{ type: 'text', text: '{"ok": true}' }] });
@@ -814,7 +814,7 @@ describe('McpAppHost', () => {
   });
 
   describe('describe_operators', () => {
-    // BUG-045 (2026-11-10): an operator's title and form are sealed, so the persona listing them
+    // An operator's title and form are sealed, so the persona listing them
     // named each "Operator". The host reads them in the person's session, operators only.
     it('names the operators the person can read, and nothing that is not an operator', async () => {
       getListedArtifactMock.mockImplementation(async (id: string) => {
@@ -835,11 +835,11 @@ describe('McpAppHost', () => {
       expect(out).toEqual({ operators: { 'op-1': { title: 'Quick check', description: 'A step that runs',
                                                    input_schema: { type: 'object' } } } });
       expect(proxyToolCallMock).not.toHaveBeenCalled();
-      // Read where Lumen listed them, never through the core alone (B-7093: 58 reads answered 404).
+      // Read where Lumen listed them, never through the core alone (58 reads answered 404).
       expect(getArtifactMock).not.toHaveBeenCalled();
     });
 
-    // B-7099 (rc.13): every card asked for the same operators on each render, and each ask read
+    // Every card asked for the same operators on each render, and each ask read
     // each one again, 2,317 reads in one run, until the server refused them (429).
     it('reads each operator once, however many cards and renders ask for it', async () => {
       getListedArtifactMock.mockImplementation(async (id: string) => ({ id,
@@ -875,7 +875,7 @@ describe('McpAppHost', () => {
   });
 
   describe('describe_items', () => {
-    // BUG-053 (2026-11-10): a step showed the item it links as an id. The host names each item the
+    // A step showed the item it links as an id. The host names each item the
     // person can read, by its title and type and nothing else.
     it('gives the title and type of each item the person can read, and nothing more', async () => {
       getArtifactMock.mockImplementation(async (id: string) => {
@@ -909,7 +909,7 @@ describe('McpAppHost', () => {
   });
 
   describe('timers', () => {
-    // A timer runs on a job grant approved at Origin (2026-11-10, BUG-024/BUG-035): no key is issued,
+    // A timer runs on a job grant approved at Origin: no key is issued,
     // and what it reaches is what Lumen names, never its workspace.
     const TIMER = JSON.stringify({ title: 'Digest', timer: { results_to: 'log-1' } });
     const lumen = (reach: string[], armed: object = { armed: true, job_grant: 'jg-1' }) =>

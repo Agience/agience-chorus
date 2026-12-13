@@ -17,7 +17,7 @@ import { asArtifact, coreBatch, coreListing, coreMove, coreRead, coreRoots, type
 
 // list all workspaces accessible to the caller, oldest first, from Mantle. Each `name` is the
 // title Mantle shows it by. The list takes no Crystal call, so a slow or refused Crystal never
-// holds back the tabs or their names (BUG-119); what Crystal adds comes from `workspaceMarks`.
+// holds back the tabs or their names; what Crystal adds comes from `workspaceMarks`.
 export async function listWorkspaces(): Promise<WorkspaceResponse[]> {
   return coreRoots(WORKSPACE_CONTENT_TYPE) as unknown as Promise<WorkspaceResponse[]>;
 }

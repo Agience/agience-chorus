@@ -1,5 +1,5 @@
 /**
- * B-5087: the sharing dialog lists the grants Mantle holds, and each row Origin's own record also
+ * The sharing dialog lists the grants Mantle holds, and each row Origin's own record also
  * holds takes Origin's view of it: the person's name, an invite's claims, and a pending invite's
  * address and sent time. Origin gives those two only to an admin of the item, and Mantle lists to
  * an admin only, so a person who may share but not administer reads Origin's record and sees no

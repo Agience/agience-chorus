@@ -47,7 +47,7 @@ const FIRST_LIST_BACKOFF_MS = 1000;
 export function WorkspacesProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, loading, user } = useAuth();
   const { preferences, isLoading: preferencesLoading, updatePreferences } = usePreferences();
-  // The list comes from Mantle alone, so the tabs and their names never wait on Crystal (BUG-119).
+  // The list comes from Mantle alone, so the tabs and their names never wait on Crystal.
   // Crystal's marks (which workspace is the Inbox, its trimmed actions, the label days) are laid
   // over it by id when they come back; they add fields and never drop or reorder a listed row.
   const [listed, setListed] = useState<Workspace[]>([]);
@@ -339,8 +339,8 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
     listSeq.current++;
     setListed(prev => [...prev, created]);
     if (dockedWorkspaceTabIds) {
-      // Selected while the preference that docks it comes back, as a tab being opened is (BUG-058,
-      // 2026-11-10: "New workspace" made it, then the selection fell back to the Inbox).
+      // Selected while the preference that docks it comes back, as a tab being opened is
+      // (otherwise "New workspace" made it, then the selection fell back to the Inbox).
       opening.current = created.id;
       void updatePreferences({
         browser: { ...preferences.browser, dockedWorkspaceCardIds: [...dockedWorkspaceTabIds, created.id] },

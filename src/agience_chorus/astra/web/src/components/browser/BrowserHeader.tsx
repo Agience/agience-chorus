@@ -108,9 +108,9 @@ export default function BrowserHeader({
 
   const showDockHint = visibleWorkspaces.length === 0;
   // Every workspace the person reaches and has not docked, their own and those shared with them,
-  // offered by name (BUG-016, 2026-11-10: with an empty tab bar there was no way to find one, since
+  // offered by name (with an empty tab bar there was no way to find one, since
   // search returns no workspace).
-  // Same-name workspaces are told apart by the day they were made (BUG-001).
+  // Same-name workspaces are told apart by the day they were made.
   const labels = useMemo(() => workspaceLabels(workspaces), [workspaces]);
   const undockedWorkspaces = useMemo(
     () => sortedBy(dockedTabIds ? keyedNotIn(workspaces, w => w.id, dockedTabIds) : [], w => String(w.name)),

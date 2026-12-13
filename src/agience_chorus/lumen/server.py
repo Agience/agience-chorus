@@ -562,7 +562,7 @@ async def _workflow_links(client: httpx.AsyncClient, workflow_id: str) -> dict[s
 
 async def _links_for(client: httpx.AsyncClient, workflow_id: str, given: Optional[dict]) -> dict[str, str]:
     """A workflow's links: as the person's session lists them when given (a persona's delegation
-    cannot list a link whose item is sealed, so a timer's or a run's reach left it out, BUG-051),
+    cannot list a link whose item is sealed, so a timer's or a run's reach left it out),
     else as Lumen reads them. Each becomes part of the reach the person approves at Origin."""
     if isinstance(given, dict) and given:
         return {str(k): str(v) for k, v in given.items() if isinstance(k, str) and isinstance(v, str) and v}
@@ -571,9 +571,8 @@ async def _links_for(client: httpx.AsyncClient, workflow_id: str, given: Optiona
 
 def _given_ctx(doc: dict, context: Optional[dict]) -> dict:
     """A card's context: the caller's own, as the person's session read it, when given; else as
-    Mantle shows it to this persona. A persona's delegation opens no sealed field (John,
-    2026-11-10, Q9), so the steps, `runs_to` and title of a person's workflow reach Lumen only
-    this way (BUG-044). It is taken only for a card Mantle shows the person can read, and every
+    Mantle shows it to this persona. A persona's delegation opens no sealed field, so the steps, `runs_to` and title of a person's workflow reach Lumen only
+    this way. It is taken only for a card Mantle shows the person can read, and every
     step still runs on the person's own grants."""
     return dict(context) if isinstance(context, dict) and context else _ctx_of(doc)
 
@@ -677,7 +676,7 @@ async def run_workflow(
             except json.JSONDecodeError:
                 return json.dumps({"error": "workflow artifact has invalid JSON context."})
         if isinstance(context, dict) and context and not _run_block(ctx):
-            # The person's own reading of it, when Lumen cannot read its sealed steps (BUG-044); a
+            # The person's own reading of it, when Lumen cannot read its sealed steps; a
             # timer's delegation reads them itself, and a card's own steps are never replaced.
             ctx = dict(context)
 
@@ -1011,7 +1010,7 @@ async def execute_transform(
         except json.JSONDecodeError:
             pass
     if isinstance(context, dict) and context and not _run_block(raw_ctx if isinstance(raw_ctx, dict) else {}):
-        # The person's own reading of it, when Lumen cannot read its sealed steps (BUG-044).
+        # The person's own reading of it, when Lumen cannot read its sealed steps.
         raw_ctx = dict(context)
     if isinstance(raw_ctx, str):
         try:
@@ -1355,7 +1354,7 @@ async def arm_timer(timer_id: str, job_grant: str) -> str:
     if claims.get("job_grant") != job_grant or timer_id not in (claims.get("job_reach") or []):
         return json.dumps({"error": "the approved job grant does not reach this timer"})
     # The timer's settings are sealed under its owner's key, which only the grant's own delegation
-    # opens, and only for what the grant lists (John, 2026-11-10): read them on it.
+    # opens, and only for what the grant lists: read them on it.
     async with httpx.AsyncClient(timeout=20) as client:
         granted = await client.get(artifact_url(MANTLE_URI, timer_id),
                                    headers={"Authorization": f"Bearer {key}"})
@@ -1388,7 +1387,7 @@ async def timer_reach(timer_id: str, contexts: Optional[dict] = None,
         headers = _require_user_headers()
     except MissingDelegationError as exc:
         return json.dumps({"error": str(exc)})
-    # Before a timer is armed nothing opens its owner's key for Lumen (John, 2026-11-10: only a
+    # Before a timer is armed nothing opens its owner's key for Lumen (only a
     # live job grant does), so its settings and its target's steps reach Lumen without their
     # sealed fields. Lumen names what it needs (`need`); the app reads those in the person's own
     # session and asks again with their contexts. A context is taken only for an item Mantle shows
@@ -1419,9 +1418,9 @@ async def timer_reach(timer_id: str, contexts: Optional[dict] = None,
                 return json.dumps({"need": [target]})
             workflow = context_of(target, got.json())
             run = _run_block(workflow)
-            # Nothing to run is said now, before anything is approved at Origin (BUG-043,
-            # 2026-11-10: a timer armed on an empty workflow failed every run).
-            # A workflow with no steps has nothing to run either (BUG-043, reopened 2026-11-10: the
+            # Nothing to run is said now, before anything is approved at Origin
+            # (a timer armed on an empty workflow failed every run).
+            # A workflow with no steps has nothing to run either (the
             # editor's "No steps yet" workflow holds a run block with an empty step list).
             empty = not run or (run.get("type") == "workflow" and not run.get("steps"))
             if empty and got.json().get("content_type") in _RUNNABLE_TYPES:
@@ -1888,7 +1887,7 @@ async def workflow_catalog(workflow_id: str, context: Optional[dict] = None) -> 
             return []
 
         # The workflow view shows its steps once this answers, so the reads that do not depend on one
-        # another are asked together: the answer takes as long as the slowest read, not their sum (B-1871).
+        # another are asked together: the answer takes as long as the slowest read, not their sum.
         # What the platform provides is named by the node, never by what an operator says of itself.
         (listed, platform_read), (found, operators_read), children, run_items, workspaces = await asyncio.gather(
             _listing(client, f"{MANTLE_URI}/artifacts/platform-operators", headers),
@@ -1913,7 +1912,7 @@ async def workflow_catalog(workflow_id: str, context: Optional[dict] = None) -> 
             ctx = _ctx_of(m)
             group = "platform" if oid in platform else ("mine" if str(m.get("created_by")) == str(me) else "shared")
             operators.append({"id": oid, "slug": platform.get(oid, ""), "group": group,
-                              # Empty when sealed from Lumen: the person's view reads it (B-7093).
+                              # Empty when sealed from Lumen: the person's view reads it.
                               "title": ctx.get("title") or m.get("name") or "",
                               "description": (ctx.get("description") or m.get("description") or "")[:300],
                               "input_schema": ctx.get("input_schema") or {}})
@@ -1999,7 +1998,7 @@ async def add_workflow_step(workflow_id: str, operator_id: str, arguments: Optio
             args[arg] = _runs.LINK + rel
         step = {"name": title, "key": key, "operator_id": operator_id, "arguments": args}
         ctx["run"] = {**run, "type": "workflow", "steps": [*(run.get("steps") or []), step]}
-    # The person's session saves it (BUG-044): the steps are sealed under their key, which this
+    # The person's session saves it: the steps are sealed under their key, which this
     # persona's delegation does not open, so a write from here could not keep them.
     return json.dumps({"key": key, "step": step, "run": ctx["run"]})
 
@@ -2026,7 +2025,7 @@ async def remove_workflow_step(workflow_id: str, index: int, context: Optional[d
             return json.dumps({"error": f"this workflow has no step {index + 1}"})
         step = steps.pop(index)
         ctx["run"] = {**run, "steps": steps}
-        # The person's session saves the steps (BUG-044); the links the step kept go here.
+        # The person's session saves the steps; the links the step kept go here.
         removed = 0
         if step.get("key"):
             gone = await client.delete(artifact_url(MANTLE_URI, workflow_id, "links", str(step["key"])),
@@ -2051,7 +2050,7 @@ async def prepare_runs(workflow_id: str, context: Optional[dict] = None) -> str:
         return json.dumps({"error": str(exc)})
     async with httpx.AsyncClient(timeout=30) as client:
         if isinstance(context, dict) and context:
-            # The person's session records `runs_to` on the workflow (BUG-044).
+            # The person's session records `runs_to` on the workflow.
             card = await client.get(artifact_url(MANTLE_URI, workflow_id), headers=headers)
             ctx = _given_ctx(card.json(), context) if card.status_code == 200 else {}
             runs_to = (await _runs_container(client, workflow_id, ctx, "", save=False)

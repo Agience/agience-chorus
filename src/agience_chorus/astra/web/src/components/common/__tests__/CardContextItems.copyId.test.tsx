@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Artifact } from '@/context/workspace/workspace.types';
 import type { ContentTypeDefinition } from '@/registry/content-types';
 
-// BUG-075: every artifact's menu offers Copy ID, taken by the menu itself, never by a host: in a
+// Every artifact's menu offers Copy ID, taken by the menu itself, never by a host: in a
 // workspace, in search results, and on a type that declares its own actions.
 vi.mock('../../ui/context-menu', () => ({
   ContextMenuItem: ({ children, onClick }: { children: React.ReactNode; onClick?: (e: React.MouseEvent) => void }) => (

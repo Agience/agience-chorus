@@ -224,7 +224,7 @@
       if (d.method === 'ui/notifications/picker-result') onPicked(d.params || {});
     });
 
-    // The collections a new key reaches, chosen with the app's picker (BUG-075), one at a time.
+    // The collections a new key reaches, chosen with the app's picker, one at a time.
     let picked = [];
     window.pickCollection = function() {
       parent.postMessage({ jsonrpc: '2.0', method: 'ui/open-picker',

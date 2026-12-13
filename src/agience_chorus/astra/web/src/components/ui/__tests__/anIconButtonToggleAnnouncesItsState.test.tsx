@@ -1,4 +1,4 @@
-// B-5669: the shared icon button always has a name, and a toggle announces whether it is on.
+// The shared icon button always has a name, and a toggle announces whether it is on.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 

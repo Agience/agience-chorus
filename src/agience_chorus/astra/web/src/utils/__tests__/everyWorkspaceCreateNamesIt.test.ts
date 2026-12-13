@@ -1,4 +1,4 @@
-// Every way a workspace is made names it, so none is made unnamed (B-6176). The New workspace
+// Every way a workspace is made names it, so none is made unnamed. The New workspace
 // dialog (from the header, the empty state and the command palette, which all open it) sends the
 // typed name, or a blank one that Crystal names "New workspace", numbered; a drop of artifacts on
 // the header, and a drop of an untitled workspace card, are named from what was dropped.

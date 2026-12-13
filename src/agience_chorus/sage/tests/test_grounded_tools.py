@@ -178,7 +178,7 @@ class TestAsk:
 
     @pytest.mark.asyncio
     async def test_a_workflow_step_answers_from_its_linked_item(self, delegated):
-        """BUG-052 (John, 2026-11-10): inside a workflow, "Answer from my notes" answers from the item
+        """Inside a workflow, "Answer from my notes" answers from the item
         linked to the step (`evidence`), which the run's grant lists; a step made earlier names its
         question `input`."""
         def handler(method, url, **kw):
@@ -192,7 +192,7 @@ class TestAsk:
 
     @pytest.mark.asyncio
     async def test_a_linked_collection_answers_from_what_it_holds(self, delegated):
-        """BUG-052, reopened 2026-11-10: with a collection as evidence the answer cited the
+        """With a collection as evidence the answer cited the
         collection alone, with no text. It answers from the items it holds, each cited."""
         docs = {
             "coll-1": {"id": "coll-1", "content_type": "application/vnd.agience.collection+json",

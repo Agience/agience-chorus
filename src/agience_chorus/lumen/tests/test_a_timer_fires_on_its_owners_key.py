@@ -2,7 +2,7 @@
 
 2026-10-18: nothing in the platform fired a deferred action; `schedule_action` refused for that
 reason. `timers.py` is the operator: a schedule, a job grant at Origin, one pass that fires what is
-due. 2026-11-10 (BUG-024/BUG-035): it ran on a grant key Mantle no longer issues, over the whole
+due. 2026-11-10: it ran on a grant key Mantle no longer issues, over the whole
 workspace; it runs on an Origin job grant over what it reaches, and keeps no key.
 """
 from __future__ import annotations
@@ -171,7 +171,7 @@ def test_a_run_the_gateway_answered_200_for_but_whose_workflow_failed_is_recorde
 # ── what its grant must reach ─────────────────────────────────────────────────────────────────
 # 2026-10-21: a workflow's steps are operators, and its artifacts are links, in places other than the
 # timer's workspace; a key over the workspace alone was refused at the first step. 2026-11-10
-# (BUG-035): the grant reaches the timer itself, never its workspace.
+#: the grant reaches the timer itself, never its workspace.
 
 def test_a_timers_key_reaches_each_operator_and_link_its_workflow_uses_once():
     spec = {"target": {"artifact_id": "wf"}, "results_to": "runs-1", "inbox_to": "ws-1"}
@@ -242,7 +242,7 @@ def test_a_paused_timer_is_read_again_only_now_and_then(tmp_path):
 
 
 def test_a_once_timer_moved_later_while_armed_runs_again_at_its_new_time(tmp_path):
-    """BUG-041 (2026-11-10): a once-timer that had run, then was saved for a later time while still
+    """A once-timer that had run, then was saved for a later time while still
     armed, never ran again: its last run was taken as its only run, and the card was never read
     again to see the new time."""
     first = NOW - timedelta(minutes=1)

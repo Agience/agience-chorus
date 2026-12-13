@@ -250,7 +250,7 @@ def test_only_allowlisted_token_endpoints_pass():
             _egress.require_token_endpoint(bad)
 
 
-# ── the home test node's one allowance (John, 2026-11-12) ───────────────────────────────────────
+# ── the home test node's one allowance ───────────────────────────────────────
 
 import logging as _logging
 import socket as _socket

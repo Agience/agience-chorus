@@ -1,7 +1,7 @@
 """A workflow's catalog names each operator as Lumen reads it, and leaves the name empty when it
 cannot: the person's view reads a sealed one in their session, and offers none that is still
 unnamed, such as a persona tool's own definition, which Crystal keeps in the platform operators'
-collection with no title (B-7093)."""
+collection with no title."""
 import asyncio
 import json
 

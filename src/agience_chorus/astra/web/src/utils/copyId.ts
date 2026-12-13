@@ -1,7 +1,7 @@
 // utils/copyId.ts
 import { toast } from 'sonner';
 
-/** An artifact's id onto the clipboard, and a word that it is there (BUG-075: Copy ID). */
+/** An artifact's id onto the clipboard, and a word that it is there (Copy ID). */
 export async function copyId(id: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(id);

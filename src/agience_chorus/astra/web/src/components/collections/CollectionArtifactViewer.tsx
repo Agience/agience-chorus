@@ -96,8 +96,8 @@ export default function CollectionArtifactViewer({
   // Remove labels name this container by its title ("Remove from REG-WS").
   const removeTarget = artifactTitle(artifact) || noun;
   const [pickerOpen, setPickerOpen] = useState(false);
-  // The card whose collections the context menu's "Assign to collections…" is changing (BUG-020:
-  // the item did nothing in a collection window, where no handler was passed).
+  // The card whose collections the context menu's "Assign to collections…" is changing (without a
+  // handler the item did nothing in a collection window, where no handler was passed).
   const [assignFor, setAssignFor] = useState<Artifact | null>(null);
   // The containers holding the artifact being assigned, as Mantle reads them; the picker opens on it.
   const [assignHeld, setAssignHeld] = useState<string[] | null>(null);

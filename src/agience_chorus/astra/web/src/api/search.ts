@@ -1,7 +1,7 @@
 // api/search.ts
 //
 // Search, as Mantle's core answers it for the person: what they may read that matches the text.
-import { coreSearch } from './core';
+import { coreSearch, coreVisible } from './core';
 import type { SearchRequest, SearchResponse } from './types/search';
 
 /** One search, answered from the core. */
@@ -37,8 +37,15 @@ export function searchGlobal(request: SearchRequest): Promise<SearchResponse> {
   return recall(request);
 }
 
-/** What a search finds for `query` among artifacts of `types`, as ids in its order. */
+/** What a picker finds for `query` among artifacts of `types`, as ids: first those whose title holds
+ * the text, which finds a name from part of a word, then what the search finds, in its order. */
 export async function searchChoices(query: string, types: string[]): Promise<string[]> {
-  const found = await coreSearch(composedQuery({ query_text: query, types }));
-  return found.hits.flatMap((h) => (h.root_id && h.root_id !== h.id ? [h.id, h.root_id] : [h.id]));
+  const [named, found] = await Promise.all([
+    coreVisible(types, 'read', query),
+    coreSearch(composedQuery({ query_text: query, types })),
+  ]);
+  return [
+    ...named.map((a) => String(a.id)),
+    ...found.hits.flatMap((h) => (h.root_id && h.root_id !== h.id ? [h.id, h.root_id] : [h.id])),
+  ];
 }

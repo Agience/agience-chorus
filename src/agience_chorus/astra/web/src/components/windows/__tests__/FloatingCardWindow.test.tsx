@@ -97,7 +97,7 @@ describe('FloatingCardWindow', () => {
     expect(viewerSpy).toHaveBeenCalled();
   });
 
-  it('opens within the screen on a phone, 390 wide (B-5793)', async () => {
+  it('opens within the screen on a phone, 390 wide', async () => {
     const was = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
     try {

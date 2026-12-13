@@ -10,12 +10,12 @@ export function errorDetailOf(err: unknown, fallback: string): string {
 
 /** Why an invite was not sent, in Origin's words, shown in the dialog (FR-004). An account whose
  *  address is unverified cannot sign in, so the dialog has no message of its own for that: Origin's
- *  403 for it stands, and passes through like any other refusal (BUG-071). */
+ *  403 for it stands, and passes through like any other refusal. */
 export function inviteRefusal(err: unknown): string {
   return errorDetailOf(err, (err as Error)?.message || 'The invite could not be sent.');
 }
 
-/** When a pending invite was sent, as a short date (BUG-069), or '' if Origin gave none. */
+/** When a pending invite was sent, as a short date, or '' if Origin gave none. */
 export function sentOn(g: GrantResponse): string {
   const at = (g as unknown as { sent_at?: string }).sent_at;
   return formatDay(at);

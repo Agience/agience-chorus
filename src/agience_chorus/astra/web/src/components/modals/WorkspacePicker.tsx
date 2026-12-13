@@ -1,6 +1,6 @@
 // components/modals/WorkspacePicker.tsx
 //
-// Choose one workspace (BUG-075: "Add to workspace" from search asks where). The workspaces are
+// Choose one workspace ("Add to workspace" from search asks where). The workspaces are
 // listed by the labels the tabs use, so two with one name are told apart by the day each was made.
 import { useMemo } from 'react';
 import { Proportions } from 'lucide-react';

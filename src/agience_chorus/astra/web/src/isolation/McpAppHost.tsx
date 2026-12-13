@@ -197,7 +197,7 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
 
   // The view's document is `view-host.html`, loaded from this origin into the sandboxed frame:
   // a srcdoc frame would inherit the app page's CSP (`script-src 'self'`), which refuses every
-  // view's inline scripts (BUG-007, 2026-11-10: timers could not be armed, Inbox items not
+  // view's inline scripts (timers could not be armed, Inbox items not
   // approved). The host page runs under its own path-scoped CSP; it says it is ready, and is sent
   // the view's HTML, CSP meta tag first, to become.
   useEffect(() => {
@@ -519,8 +519,8 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         return;
       }
 
-      // Timers run on a job grant the person approves at Origin (John, 2026-11-10, BUG-024 and
-      // BUG-035): over what the timer reaches and nothing else, never its workspace. The host shows
+      // Timers run on a job grant the person approves at Origin:
+      // over what the timer reaches and nothing else, never its workspace. The host shows
       // that list, opens Origin's page on the person's click, and hands Lumen the grant's id; no
       // key is issued and none passes through here. Once armed, the grant's own delegation opens
       // the person's key for the items it lists, and for nothing else.
@@ -537,7 +537,7 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         const title = typeof ctx.title === 'string' && ctx.title ? ctx.title : 'Timer';
         credentialRequestPending.current = true;
         try {
-          // Before arming, nothing opens the person's key for Lumen (John, 2026-11-10): Lumen names
+          // Before arming, nothing opens the person's key for Lumen: Lumen names
           // what it needs to read, and the host reads it here, in the person's own session.
           // Only the timer's own chain is read (the timer, its target, the transforms its steps
           // name), each found here from what was read before, and only the field Lumen parses
@@ -699,7 +699,7 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         return;
       }
 
-      // A Chat's question, answered from the person's own notes (BUG-036, 2026-11-10): Sage's
+      // A Chat's question, answered from the person's own notes: Sage's
       // grounded `ask` (retrieval under the person's grants, cited extracts or a stated refusal) on
       // the delegation the app holds for Sage. No model answers; no other view may ask.
       case 'ask_notes': {
@@ -723,7 +723,7 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         return;
       }
 
-      // A workflow's "Run now" on a one-shot grant (John, 2026-11-10): what the run reaches (the
+      // A workflow's "Run now" on a one-shot grant: what the run reaches (the
       // workflow, its steps' operators, the items they link, read here in the person's session) is
       // shown, approved at Origin for this one run, and run by Lumen through the gateway on it.
       case 'run_now': {
@@ -776,7 +776,7 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         return;
       }
 
-      // A workflow's "Run now" (BUG-044, 2026-11-10): invoked as the person, through Crystal, as a
+      // A workflow's "Run now": invoked as the person, through Crystal, as a
       // timer's firing is, so each step reaches the persona that serves it. Only the view's own
       // artifact, with the context the view holds for it.
       case 'invoke_self': {
@@ -796,7 +796,7 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         return;
       }
 
-      // What a workflow's steps are, by name (BUG-045, 2026-11-10): an operator's title, description
+      // What a workflow's steps are, by name: an operator's title, description
       // and input form are sealed under its owner's key, so the persona listing them showed each as
       // "Operator". Read here, in the person's session, for operators only, and only those fields.
       case 'describe_operators': {
@@ -816,7 +816,7 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         return;
       }
 
-      // What a step links, by name (BUG-053, 2026-11-10: a step showed its evidence as an id): the
+      // What a step links, by name (a step showed its evidence as an id): the
       // title of each item, read in the person's session, which the picker showed them when they
       // chose it. Title and type only, for items the person can read.
       case 'server_tools': {

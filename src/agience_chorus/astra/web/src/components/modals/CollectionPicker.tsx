@@ -283,7 +283,7 @@ export function CollectionPicker({
                             </h3>
                             {isWorkspace(collection) && (
                               <span className="flex-shrink-0 rounded bg-purple-50 px-1.5 text-xs text-purple-700">
-                                {/* Two workspaces of one name told apart (BUG-042): whose it is. */}
+                                {/* Two workspaces of one name told apart: whose it is. */}
                                 {user?.id && collection.created_by && String(collection.created_by) !== String(user.id)
                                   ? 'Workspace · shared with you' : 'Workspace'}
                               </span>

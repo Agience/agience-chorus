@@ -1,7 +1,7 @@
 """A timer's view shows each pick by title, however the timer was made. Every pick is named as the
 person sees it now: the view asks the host's `describe_items`, which reads in the person's own
-session, and shows the id only for an artifact the person cannot read (BUG-009). A title the view
-showed before is read again, so a renamed target shows its new title (B-5670)."""
+session, and shows the id only for an artifact the person cannot read. A title the view
+showed before is read again, so a renamed target shows its new title."""
 from __future__ import annotations
 
 import json

@@ -1,4 +1,4 @@
-// B-5846: the filter drawer had no control to open it, so Sort and View were out of reach.
+// The filter drawer had no control to open it, so Sort and View were out of reach.
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 

@@ -1,8 +1,7 @@
 """Every run of a workflow is a Run card — each step's status, output and error — and a step can take
 what an earlier step returned as its input.
 
-2026-10-19 (John): "Probably need a state artifact/object for each run. That would give it
-inspectability." A step could take only the values fixed when it was built, and nothing showed what
+Each run has a state artifact, so what it did can be inspected. A step could take only the values fixed when it was built, and nothing showed what
 a run had done beyond its last line.
 """
 from __future__ import annotations
@@ -247,7 +246,7 @@ async def test_scheduling_a_workflow_makes_its_runs_and_the_timer_records_there(
     out = json.loads(await L.schedule_action("ws-1", "wf", every_minutes=30, inbox_to="inbox-1"))
     runs, timer = world.created
     assert runs["name"] == "Runs — Morning check"
-    assert runs["container_id"] == "ws-1", "in the workspace the workflow is in (B-7071)"
+    assert runs["container_id"] == "ws-1", "in the workspace the workflow is in"
     assert json.loads(world.docs["wf"]["context"])["runs_to"] == "made-1"
     assert json.loads(timer["context"])["timer"]["results_to"] == "made-1"
     assert out["timer_id"] == "made-2"

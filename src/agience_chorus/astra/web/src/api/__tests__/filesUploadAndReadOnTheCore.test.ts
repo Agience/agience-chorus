@@ -1,5 +1,5 @@
 // A file's upload, its state and where its bytes are read from go to Mantle's /core, never
-// /artifacts (B-6887).
+// /artifacts.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../api', () => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), del: vi.fn(), getList: vi.fn() }));

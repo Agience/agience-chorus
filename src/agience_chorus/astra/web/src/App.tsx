@@ -2,7 +2,7 @@ import './App.css';
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Toaster } from './components/ui/sonner';
-import SessionEndNote from './auth/SessionEndNote';
+import SessionEndResume from './auth/SessionEndResume';
 
 import { AuthProvider } from './context/auth/AuthProvider';
 import { PreferencesProvider } from './context/preferences/PreferencesProvider';
@@ -248,7 +248,7 @@ export default function App() {
             <BrowserRouter>
               <GrantKeyCapture />
               <Toaster />
-              <SessionEndNote />
+              <SessionEndResume />
               <OriginSessionNotice />
               <KeyboardShortcutsDialog />
               <Suspense fallback={<Spinner />}>

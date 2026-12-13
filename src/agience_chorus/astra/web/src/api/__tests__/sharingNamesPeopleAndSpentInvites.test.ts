@@ -27,7 +27,7 @@ describe('the sharing record', () => {
     expect(inv.claims_count).toBe(1)
   })
 
-  it('carries a pending email invite\'s address and sent time (BUG-069)', async () => {
+  it('carries a pending email invite\'s address and sent time', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ grants: [
       { grant_id: 'inv-2', grantee_id: 'x', grantee_type: 'invite', resource_id: 'W',
         actions: ['read'], state: 'active', target_kind: 'email', max_claims: 1, claims: 0,

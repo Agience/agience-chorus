@@ -230,7 +230,7 @@ describe('header row layout locks', () => {
     expect(onCreateWorkspace).toHaveBeenCalledTimes(1);
   });
 
-  it('tells two workspaces with the same name apart by the day Mantle marks (BUG-001)', () => {
+  it('tells two workspaces with the same name apart by the day Mantle marks', () => {
     const before = mockWorkspaces;
     mockWorkspaces = [
       { id: 'ws-1', name: 'Untitled workspace', created_time: '2026-11-01T10:00:00', label_at: 'day' },
@@ -391,7 +391,7 @@ describe('uploading without dragging', () => {
 });
 
 describe('what a Viewer is offered', () => {
-  // BUG-120/076: a person shared in as Viewer was offered New artifact and Upload, which Mantle refuses.
+  // A person shared in as Viewer was offered New artifact and Upload, which Mantle refuses.
   const header = () => render(
     <BrowserHeader
       activeSource={{ type: 'workspace', id: 'ws-1' } as never}

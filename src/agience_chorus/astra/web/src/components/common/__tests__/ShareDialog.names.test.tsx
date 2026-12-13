@@ -37,7 +37,7 @@ function renderShare() {
   );
 }
 
-// B-5790: a screen reader names each box by its visible label, and the role list as Role.
+// A screen reader names each box by its visible label, and the role list as Role.
 describe('ShareDialog names its controls', () => {
   it('names the email box, the role list and the link box', async () => {
     renderShare();

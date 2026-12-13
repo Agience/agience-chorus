@@ -20,6 +20,7 @@ import { onLinkedArtifact } from "../../utils/linkedArtifact";
 import { useNarrowViewport } from "@/hooks/useNarrowViewport";
 import { useShortcuts } from "@/context/shortcuts/useShortcuts";
 import { onlyIn, present, toEnd, without } from '@/display-state/lists';
+import { popKeptWindows, trackOpenWindows } from '../../auth/sessionEnd';
 
 // At most this many artifact windows are open at once: two side by side still leave cards to click.
 const MAX_OPEN_WINDOWS = 2;
@@ -40,6 +41,13 @@ function MainLayout() {
   const [artifactWindowEditIds, setArtifactWindowEditIds] = useState<string[]>([]);
   // The window each artifact window was opened from, where it was then; the new one opens beside it.
   const [artifactWindowOpeners, setArtifactWindowOpeners] = useState<Record<string, WindowRect>>({});
+  // A session that ended keeps the windows open on it (auth/sessionEnd); they reopen once the
+  // workspace is back.
+  const openWindowIdsRef = useRef<string[]>([]);
+  openWindowIdsRef.current = openArtifactWindowIds;
+  useEffect(() => trackOpenWindows(() => openWindowIdsRef.current), []);
+  const keptWindowsRef = useRef<string[] | null>(null);
+  if (keptWindowsRef.current === null) keptWindowsRef.current = popKeptWindows();
 
   // Settings modal state, driven from HeaderBar. There is no 'llm-keys' section: the platform
   // runs model-free, so there is nothing for an LLM Keys settings panel to hold.
@@ -94,7 +102,9 @@ function MainLayout() {
 
     setSelectedArtifactId(null);
     unselectAllArtifacts();
-    setOpenArtifactWindowIds([]);
+    const kept = keptWindowsRef.current ?? [];
+    keptWindowsRef.current = [];
+    setOpenArtifactWindowIds(kept.slice(-MAX_OPEN_WINDOWS));
   }, [activeWorkspaceId, unselectAllArtifacts]);
 
   const openOrFocusArtifactWindow = useCallback((artifactId: string, options?: OpenArtifactOptions) => {
@@ -113,7 +123,7 @@ function MainLayout() {
     }
   }, []);
 
-  // Closing a window only closes it. A created card is kept, typed into or not (John, 2026-10-31):
+  // Closing a window only closes it. A created card is kept, typed into or not:
   // an empty new card closed at once was discarded, and read as a card that disappeared.
   const closeArtifactWindow = useCallback((windowId: string) => {
     setOpenArtifactWindowIds((prev) => without(prev, windowId));
@@ -222,7 +232,7 @@ function MainLayout() {
     setResolvedSearchArtifacts([]);
   }, []);
 
-  // BUG-075: the search panel's "Add to workspace" asks which workspace, as the centre's does.
+  // The search panel's "Add to workspace" asks which workspace, as the centre's does.
   const { addToWorkspace: handleAddToWorkspace, picker: addToWorkspacePicker } = useAddToWorkspace();
 
   // A search result changed elsewhere shows the change. 2026-10-23, a tester restored a card opened

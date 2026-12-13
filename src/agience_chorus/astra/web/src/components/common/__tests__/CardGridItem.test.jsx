@@ -589,7 +589,7 @@ describe('CardGridItem', () => {
       expect(dropOn).toHaveBeenCalledWith('coll-2', ['ver-9'], undefined);
     });
 
-    it('a drop whose op is the platform add makes the same membership call as a drop on the open view (B-6208)', async () => {
+    it('a drop whose op is the platform add makes the same membership call as a drop on the open view', async () => {
       changeMemberships.mockClear();
       render(<CardGridItem artifact={make('coll-6', 'application/vnd.agience.adds+json')} />);
       dropOnto('artifact-coll-6', shared(['json-1']));

@@ -1,4 +1,4 @@
-// B-5841: in an artifact's Context panel each tag's remove control is named for its tag, and the
+// In an artifact's Context panel each tag's remove control is named for its tag, and the
 // Title, Description and Tags fields are named by their labels.
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';

@@ -1,4 +1,4 @@
-// B-5857: the picker finds a collection by its name as typed, never says "No collections yet" for a
+// The picker finds a collection by its name as typed, never says "No collections yet" for a
 // selection that is in one, says each row's ticked state, and names its search box.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';

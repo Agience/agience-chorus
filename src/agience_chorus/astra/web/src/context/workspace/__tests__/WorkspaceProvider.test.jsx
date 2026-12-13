@@ -276,7 +276,7 @@ describe('WorkspaceProvider', () => {
       await waitFor(() => {
         expect(consoleSpy).toHaveBeenCalledWith('Failed to create artifact', expect.any(Error));
       });
-      // Said on screen, not only in the console (BUG-061).
+      // Said on screen, not only in the console.
       expect(toast.error).toHaveBeenCalledWith('Could not create the artifact',
         expect.objectContaining({ description: expect.any(String) }));
 
@@ -762,7 +762,7 @@ describe('WorkspaceProvider', () => {
       expect(updateWorkspaceArtifact).toHaveBeenCalledWith('ws-1', 'zeta', { content: 'ab' });
     });
 
-    it('is not editable for a Viewer, whom Mantle allows only to read it (B-1930)', async () => {
+    it('is not editable for a Viewer, whom Mantle allows only to read it', async () => {
       const user = userEvent.setup();
       const viewed = { ...elsewhere, allowed_actions: ['read'] };
       function Viewed() {

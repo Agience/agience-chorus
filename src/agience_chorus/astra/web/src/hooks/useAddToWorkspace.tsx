@@ -1,6 +1,6 @@
 // hooks/useAddToWorkspace.tsx
 //
-// "Add to workspace" (BUG-075): ask which workspace, link the artifact there (the link a drop onto
+// "Add to workspace": ask which workspace, link the artifact there (the link a drop onto
 // a workspace makes; it stays where it is too) and say where it went. One handler for every place
 // that offers it: the centre's results and the search panel's alike. 2026-11-15, the Tester: the
 // search panel's own handler only added it to the open workspace's list in this window.

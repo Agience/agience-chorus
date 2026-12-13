@@ -1,5 +1,5 @@
 // An edit still inside the debounce when its editor closes is saved, not dropped. A save the
-// store refuses is never shown as saved (BUG-118).
+// store refuses is never shown as saved.
 import { describe, it, expect, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useDebouncedSave } from '../useDebouncedSave';
