@@ -36,7 +36,7 @@ ALLOWLIST = Path(__file__).with_name("facet-rule-allowlist.txt")
 BANNED = Path(__file__).with_name("facet-banned-names.txt")
 
 #: The number of lines in the allowlist. It only goes down.
-CEILING = 12
+CEILING = 10
 
 #: The shapes information logic takes in the Facet, by name.
 PATTERNS = {

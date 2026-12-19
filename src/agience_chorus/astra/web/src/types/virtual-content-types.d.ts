@@ -71,6 +71,8 @@ declare module 'virtual:content-types' {
     /** Who the type's artifacts are for: `platform` when the platform holds them, not a person. */
     audience?: string;
     open_action: string | null;
+    /** The type's first action: what leads an artifact's action bar, and the op that runs it. */
+    primary?: { label: string; op: string } | null;
     resource_uri: string | null;
     resource_server: string | null;
     container_variant: string | null;

@@ -20,7 +20,7 @@ import HelpDialog from '../modals/HelpDialog';
 import TrashDialog from '../modals/TrashDialog';
 import { OPEN_TRASH_EVENT } from '@/constants/strings';
 import { ShareDialog } from '../common/ShareDialog';
-import { CHAT_CONTENT_TYPE } from '@/utils/content-type';
+import { newChat } from '@/utils/newChat';
 import { useUpgradePrompt } from '@/hooks/useUpgradePrompt';
 import { useAddressedFlag } from '@/hooks/useAddressedView';
 import { getArtifact } from '@/api/artifacts';
@@ -136,20 +136,7 @@ export default function HeaderBar({
     if (!text || !activeWorkspaceId) return;
 
     try {
-      const chatContext = {
-        type: 'chat',
-        title: text.length > 60 ? text.slice(0, 57) + '...' : text,
-        content_type: CHAT_CONTENT_TYPE,
-        chat: {
-          workspace_id: activeWorkspaceId ?? undefined,
-          messages: [{ role: 'user', content: text }],
-        },
-      };
-      const artifact = await createArtifact({
-        content: text,
-        content_type: CHAT_CONTENT_TYPE,
-        context: JSON.stringify(chatContext),
-      });
+      const artifact = await createArtifact(newChat(text, activeWorkspaceId));
       // The question leaves the box only once its chat is made: a failed create (said by its own
       // notice) keeps it there to send again, and so does anything typed while it was saving.
       if (!artifact) return;

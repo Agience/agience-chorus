@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
+import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import Placeholder from '@tiptap/extension-placeholder';
-import { Markdown } from 'tiptap-markdown';
-import { PlainMarkdownText } from './plainText';
+import { markdownSchema } from './schema';
 import {
   Bold, Italic, Strikethrough, Code, Code2,
   Heading1, Heading2, Heading3,
@@ -15,7 +13,10 @@ import { useWorkspace } from '@/hooks/useWorkspace';
 import { useDebouncedSave } from '@/hooks/useDebouncedSave';
 import { useArtifactContent } from '@/hooks/useArtifactContent';
 import { ContentRenderer } from '@/components/preview/ContentRenderer';
-import { pastesArg, trackEdit, type Range } from '@/utils/pasteRanges';
+import { pastesArg, trackEdit, type Range, type Source } from '@/utils/pasteRanges';
+import { sourceOfPaste, watchCopies } from '@/utils/copySource';
+
+watchCopies();
 import { exportDocument } from '@/api/authorship';
 import type { Artifact } from '@/context/workspace/workspace.types';
 import type { ArtifactVersion } from '@/context/workspace/WorkspaceContext';
@@ -42,7 +43,9 @@ function ToolbarBtn({
       onMouseDown={(e) => { e.preventDefault(); onClick(); }}
       disabled={disabled}
       title={title}
-      className={`p-1.5 rounded text-sm transition-colors disabled:opacity-30 ${
+      aria-label={title}
+      aria-pressed={active === undefined ? undefined : active}
+      className={`p-1.5 rounded text-sm transition-colors disabled:opacity-30 max-sm:flex max-sm:min-h-[44px] max-sm:min-w-[44px] max-sm:items-center max-sm:justify-center ${
         active
           ? 'bg-gray-200 text-gray-900'
           : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800'
@@ -51,6 +54,11 @@ function ToolbarBtn({
       {children}
     </button>
   );
+}
+
+/** The Markdown the editor writes for what it shows now. */
+function markdownOf(editor: Editor): string {
+  return (editor.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
 }
 
 function Sep() {
@@ -85,37 +93,40 @@ export default function MarkdownCardViewer({ artifact, state = 'view', version }
 
   // Authorship (FR-044): the ranges of the editor's Markdown pasted since it was loaded, sent with each save.
   const pastesRef = useRef<Range[]>([]);
-  const pastingRef = useRef(false);
+  const pastingRef = useRef<boolean | Source>(false);
   const shownRef = useRef<string>(resolvedContent);
-  const load = (text: string) => {
+  // The stored text the editor was last loaded with, and the Markdown the editor writes for it. An
+  // update that leaves the editor writing that Markdown is no edit, so the stored text is kept as
+  // it was: opening a document never rewrites it, even where the editor writes it differently.
+  const loadedRef = useRef<{ text: string; written: string }>({ text: resolvedContent, written: '' });
+  // Every load sets the editor, what it was loaded with, and the copy the autosave reads together, so
+  // no order of the editor's creation and the text's arrival leaves the copy behind the editor. The
+  // editor takes commands only once TipTap has made it (onCreate), and then the latest text is read.
+  const resolvedRef = useRef(resolvedContent);
+  resolvedRef.current = resolvedContent;
+  const load = (ed: Editor, text: string) => {
+    ed.commands.setContent(text, { emitUpdate: false });
+    loadedRef.current = { text, written: markdownOf(ed) };
     shownRef.current = text;
     pastesRef.current = [];
+    lastSyncedRef.current = text;
+    setLocalContent(text);
   };
 
   // ── TipTap editor ───────────────────────────────────────────────────────
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({ text: false }),
-      PlainMarkdownText,
-      Placeholder.configure({ placeholder: 'Start writing…' }),
-      Markdown.configure({
-        html: false,
-        transformPastedText: true,
-        transformCopiedText: true,
-      }),
-    ],
+    extensions: [...markdownSchema(), Placeholder.configure({ placeholder: 'Start writing…' })],
     content: '',
     editable: isEditing,
     onCreate: ({ editor }) => {
-      editor.commands.setContent(resolvedContent);
-      load(resolvedContent);
-      lastSyncedRef.current = resolvedContent;
+      load(editor, resolvedRef.current);
       editorInitialized.current = true;
     },
     onUpdate: ({ editor }) => {
       if (!editorInitialized.current) return;
-      const md: string = (editor.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
+      const written = markdownOf(editor);
+      const md = written === loadedRef.current.written ? loadedRef.current.text : written;
       const pasted = pastingRef.current;
       pastingRef.current = false;
       pastesRef.current = trackEdit(pastesRef.current, shownRef.current, md, pasted);
@@ -124,26 +135,12 @@ export default function MarkdownCardViewer({ artifact, state = 'view', version }
     },
   });
 
-  // Once S3-fetched content arrives, initialise the editor with it.
+  // Text that arrives once the editor is made (a fetch, or an edit from another window) is loaded,
+  // kept out only while the editor holds an edit of the person's own.
   useEffect(() => {
-    if (!editor || contentLoading) return;
-    if (editorInitialized.current) {
-      // External update (e.g. an edit from another window) — only apply if the editor is not focused.
-      if (editor.isFocused) return;
-      if (resolvedContent !== lastSyncedRef.current) {
-        editor.commands.setContent(resolvedContent);
-        load(resolvedContent);
-        setLocalContent(resolvedContent);
-        lastSyncedRef.current = resolvedContent;
-      }
-    } else {
-      // First initialisation after async fetch.
-      editor.commands.setContent(resolvedContent);
-      load(resolvedContent);
-      setLocalContent(resolvedContent);
-      lastSyncedRef.current = resolvedContent;
-      editorInitialized.current = true;
-    }
+    if (!editor || contentLoading || !editorInitialized.current) return;
+    if (shownRef.current !== loadedRef.current.text) return;
+    if (resolvedContent !== lastSyncedRef.current) load(editor, resolvedContent);
   }, [resolvedContent, contentLoading, editor]);
 
   // Keep editable state in sync
@@ -175,14 +172,16 @@ export default function MarkdownCardViewer({ artifact, state = 'view', version }
     {
       delay: 1500,
       onSave: saveContent,
-      enabled: !isReadOnly && localContent !== resolvedContent,
+      // Only an edit is saved: what the editor shows differs from the text it last loaded.
+      enabled: !isReadOnly && localContent !== loadedRef.current.text,
     },
   );
 
   // ── Render ─────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-col h-full bg-white text-gray-900 overflow-hidden" data-color-mode="light">
+    <div className="flex flex-col h-full bg-white text-gray-900 overflow-hidden" data-color-mode="light"
+      data-artifact-id={String(artifact.id)}>
 
       {/* ── Formatting toolbar ─────────────────────────────────────────── */}
       {editor && isEditing && (
@@ -320,7 +319,7 @@ export default function MarkdownCardViewer({ artifact, state = 'view', version }
         <div
           className="flex-1 overflow-y-auto px-5 pb-6 cursor-text"
           onClick={() => editor?.commands.focus()}
-          onPasteCapture={() => { pastingRef.current = true; }}
+          onPasteCapture={(e) => { pastingRef.current = sourceOfPaste(e.clipboardData?.getData('text/plain') ?? '') ?? true; }}
         >
           <EditorContent
             editor={editor}
@@ -332,7 +331,7 @@ export default function MarkdownCardViewer({ artifact, state = 'view', version }
               prose-pre:bg-gray-900 prose-pre:text-gray-100 prose-pre:rounded-lg
               prose-blockquote:border-l-4 prose-blockquote:border-gray-300 prose-blockquote:text-gray-600 prose-blockquote:not-italic
               prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5
-              prose-hr:border-gray-200"
+              prose-hr:border-gray-200 prose-table:block prose-table:overflow-x-auto"
           />
         </div>
       ) : (

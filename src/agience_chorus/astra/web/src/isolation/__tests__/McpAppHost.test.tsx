@@ -92,6 +92,11 @@ vi.mock('@/api/stepGrants', async (orig) => ({
   describeRefusals: ((await orig()) as { describeRefusals: unknown }).describeRefusals,
   holdStepGrants: (...args: unknown[]) => holdStepGrantsMock(...args),
 }));
+const signStoredSlipMock = vi.fn();
+vi.mock('@/api/slips', async (orig) => ({
+  ...((await orig()) as Record<string, unknown>),
+  signStoredSlip: (...args: unknown[]) => signStoredSlipMock(...args),
+}));
 const toastError = vi.fn();
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: (...a: unknown[]) => toastError(...a) } }));
 vi.mock('@/api/apiKeys', async (orig) => ({
@@ -191,6 +196,7 @@ describe('McpAppHost', () => {
     proxyToolCallMock.mockReset();
     approveAtOriginMock.mockReset();
     revokeAtOriginMock.mockReset();
+    signStoredSlipMock.mockReset();
     getArtifactMock.mockReset();
     getListedArtifactMock.mockReset();
     forgetOperatorDescriptions();
@@ -899,6 +905,19 @@ describe('McpAppHost', () => {
       expect(proxyToolCallMock).not.toHaveBeenCalled();
     });
 
+    it('gives the actions the person holds on an item when the store answers them', async () => {
+      getArtifactMock.mockImplementation(async (id: string) => ({ id, name: 'Runs',
+        content_type: 'application/vnd.agience.collection+json', context: '{}',
+        allowed_actions: ['read', 'share'] }));
+      const { container } = renderWithConfirm(<McpAppHost artifact={makeArtifact({ id: 'k-1' })} html="" />, []);
+      const { posted, dispatchFromIframe } = wireIframe(container);
+      dispatchFromIframe({ jsonrpc: '2.0', id: 55, method: 'tools/call',
+                           params: { name: 'describe_items', arguments: { ids: ['runs-1'] } } });
+      await waitFor(() => expect(responseFor(posted, 55)?.result).toBeDefined());
+      const out = JSON.parse(responseFor(posted, 55)!.result!.content[0].text);
+      expect(out.items['runs-1'].actions).toEqual(['read', 'share']);
+    });
+
     it('takes at most 100 ids', async () => {
       const { container } = renderWithConfirm(<McpAppHost artifact={makeArtifact({ id: 'wf-1' })} html="" />, []);
       const { posted, dispatchFromIframe } = wireIframe(container);
@@ -1033,6 +1052,37 @@ describe('McpAppHost', () => {
       expect(proxyToolCallMock).toHaveBeenCalledWith('disarm_timer', { timer_id: 't1' }, 'lumen');
       expect(revokeAtOriginMock).toHaveBeenCalledWith('jg-1', 'Digest');
       expect(JSON.parse(responseFor(posted, 35)!.result!.content[0].text)).toEqual({ disarmed: true, revoked: true });
+    });
+
+    it('sign_slip shows what the slip allows, then signs the hosted slip at Origin', async () => {
+      const slip = { grantor: 'p-1', grantee: 'deployment', on: 'release-1', actions: ['invoke'], uses: 1 };
+      signStoredSlipMock.mockResolvedValue({ ...slip, sig: { webauthn: { credential_id: 'c-1' } } });
+      const { container, confirmMock } = renderWithConfirm(
+        <McpAppHost artifact={makeArtifact({ id: 's1', content_type: 'application/vnd.agience.permission-slip+json',
+                                             content: JSON.stringify(slip) })} html="" />, [true],
+      );
+      const { posted, dispatchFromIframe } = wireIframe(container);
+      dispatchFromIframe({ jsonrpc: '2.0', id: 37, method: 'tools/call', params: { name: 'sign_slip', arguments: {} } });
+      await waitFor(() => expect(responseFor(posted, 37)?.result).toBeDefined());
+      expect(confirmMock.mock.calls[0][0].description).toContain('It lets deployment invoke on release-1, at most 1 times.');
+      expect(signStoredSlipMock).toHaveBeenCalledWith('s1');
+      expect(JSON.parse(responseFor(posted, 37)!.result!.content[0].text).signed).toBe(true);
+    });
+
+    it('sign_slip signs nothing the person did not approve, and nothing that is not a slip', async () => {
+      const slipArtifact = makeArtifact({ id: 's1', content_type: 'application/vnd.agience.permission-slip+json',
+                                          content: '{}' });
+      const declined = renderWithConfirm(<McpAppHost artifact={slipArtifact} html="" />, [false]);
+      const one = wireIframe(declined.container);
+      one.dispatchFromIframe({ jsonrpc: '2.0', id: 38, method: 'tools/call', params: { name: 'sign_slip', arguments: {} } });
+      await waitFor(() => expect(responseFor(one.posted, 38)?.error).toBeDefined());
+      cleanup();
+      const other = renderWithConfirm(<McpAppHost artifact={makeArtifact({ id: 'n1' })} html="" />, [true]);
+      const two = wireIframe(other.container);
+      two.dispatchFromIframe({ jsonrpc: '2.0', id: 39, method: 'tools/call', params: { name: 'sign_slip', arguments: {} } });
+      await waitFor(() => expect(responseFor(two.posted, 39)?.error).toBeDefined());
+      expect(other.confirmMock).not.toHaveBeenCalled();
+      expect(signStoredSlipMock).not.toHaveBeenCalled();
     });
 
     it('a timer that records no grant has nothing to disarm', async () => {

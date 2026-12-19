@@ -60,6 +60,11 @@
       "description": "When the key ends.",
       "mutable": false
     },
+    "sealed_to": {
+      "type": "string",
+      "description": "The persona whose host the token is also answered sealed to (iris for a channel adapter), so it reaches that host unread on the way. Left out, no sealed copy.",
+      "mutable": false
+    },
     "token_hash": {
       "type": "string",
       "description": "The SHA-256 of the token; the token is shown once, when it is issued.",
@@ -68,6 +73,11 @@
     "hint": {
       "type": "string",
       "description": "The token's last four characters.",
+      "mutable": false
+    },
+    "sender": {
+      "type": "string",
+      "description": "The address your issuer verified when you made the Key, sealed to you: an invite sent with the Key names you by it. Empty when that session had no verified address; a changed address needs a new Key.",
       "mutable": false
     }
   },
@@ -80,7 +90,9 @@
         "acts": "agent",
         "reach": "collections",
         "actions": "actions",
-        "ends": "expires_at"
+        "ends": "expires_at",
+        "seals_to": "sealed_to",
+        "sender": "sender"
       }
     }
   }

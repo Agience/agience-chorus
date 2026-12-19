@@ -1,0 +1,38 @@
+{
+  "content_type": "application/vnd.agience.channel-binding+json",
+  "audience": "person",
+  "version": 1,
+  "inherits": [
+    "application/json"
+  ],
+  "description": "Channel binding — ties a conversation on a channel outside Agience (a chat channel, a direct message, a mailing list) to a collection: the channel's adapter writes each message a linked member says there into that collection as a message artifact, on that member's own key, so search finds it from every surface, and posts each reply written there. It sits in the adapter's registry collection beside the channel members; a member whose key may not write the collection has their messages refused there.",
+  "ui": {
+    "label": "Channel binding",
+    "icon": "link",
+    "color": "#0891b2",
+    "badge_class": "bg-cyan-100 text-cyan-800",
+    "tile_class": "",
+    "modes": ["floating", "preview"],
+    "states": ["view", "edit"],
+    "default_mode": "floating",
+    "default_state": "view",
+    "is_container": false,
+    "creatable": true,
+    "resource_uri": "ui://astra/vnd.agience.record.html",
+    "resource_server": "astra",
+    "record": {
+      "titlePath": "title",
+      "fields": [
+        {"path": "channel", "label": "Channel", "editable": false},
+        {"path": "conversation", "label": "Conversation", "editable": false}
+      ]
+    }
+  },
+  "context_schema": {
+    "title": {"type": "string", "mutable": true},
+    "channel": {"type": "string", "description": "the adapter's channel, as a message names it (slack)", "mutable": false},
+    "conversation": {"type": "string", "description": "the channel's own id for the conversation (a Slack channel id)", "mutable": false},
+    "collection": {"type": "string", "description": "the collection the conversation's messages are written into", "mutable": true},
+    "server": {"type": "string", "description": "the channel's MCP server artifact that replies go out through", "mutable": true}
+  }
+}

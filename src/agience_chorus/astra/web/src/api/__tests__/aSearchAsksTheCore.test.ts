@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../api', () => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() }));
 
 import { get } from '../api';
-import { searchChoices, searchGlobal } from '../search';
+import { searchChoices, searchGlobal, searchWorkspace } from '../search';
 
 const node = (id: string) => ({ id, content_type: 'text/plain', created_at: 1, updated_at: 2, context: { title: id }, covers: 2 });
 
@@ -32,6 +32,11 @@ describe('a search', () => {
   it('runs a loose tag as one word', async () => {
     await searchGlobal({ query_text: '131026', tag: 'alpha test', types: ['text/markdown'] });
     expect(vi.mocked(get).mock.calls[0][1]).toEqual({ params: { q: '131026 tag:alphatest type:text/markdown' } });
+  });
+
+  it('keeps a workspace search within its workspace', async () => {
+    await searchWorkspace({ query_text: '', collection_id: 'ws1', types: ['text/markdown'] });
+    expect(vi.mocked(get).mock.calls[0][1]).toEqual({ params: { q: 'type:text/markdown collection_id:ws1' } });
   });
 
   it('answers a picker the ids it finds, of the types asked: titles holding the text first', async () => {

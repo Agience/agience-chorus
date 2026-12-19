@@ -44,7 +44,9 @@ function writeLastTab(userId: string | undefined, id: string | null): void {
 const FIRST_LIST_TRIES = 3;
 const FIRST_LIST_BACKOFF_MS = 1000;
 
-export function WorkspacesProvider({ children }: { children: ReactNode }) {
+/** `addressed` (the default): the page's address names the open workspace, so the route follows the
+ *  selection. A page whose address is its own (the phone Facet's `/phone`) passes `false`. */
+export function WorkspacesProvider({ children, addressed = true }: { children: ReactNode; addressed?: boolean }) {
   const { isAuthenticated, loading, user } = useAuth();
   const { preferences, isLoading: preferencesLoading, updatePreferences } = usePreferences();
   // The list comes from Mantle alone, so the tabs and their names never wait on Crystal.
@@ -242,7 +244,7 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const popped = routeKey.current !== location.key && navigationType === 'POP';
     routeKey.current = location.key;
-    if (!activeWorkspaceId) return;
+    if (!activeWorkspaceId || !addressed) return;
     if (urlArtifactId === activeWorkspaceId && !urlWorkspaceId) {
       shown.current = activeWorkspaceId;
       asked.current = null;
@@ -262,7 +264,7 @@ export function WorkspacesProvider({ children }: { children: ReactNode }) {
     // selection, not a link, so the deep-link effect does not open it again.
     deepLinkApplied.current = true;
     navigate(`/${encodeURIComponent(activeWorkspaceId)}`, { replace: !keep });
-  }, [activeWorkspaceId, urlArtifactId, urlWorkspaceId, navigate, workspaces, openWorkspaceTab, location.key, location.pathname, location.search, navigationType]);
+  }, [activeWorkspaceId, addressed, urlArtifactId, urlWorkspaceId, navigate, workspaces, openWorkspaceTab, location.key, location.pathname, location.search, navigationType]);
 
   // Deep link: if URL has /:artifactId (or ?workspace=xyz) matching a
   // known workspace, activate it on first load.

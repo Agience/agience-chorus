@@ -88,8 +88,8 @@ function compiledInContentTypes(): Set<string> {
 }
 
 /** Sign in through the real form, the way a person does. */
-async function signIn(page: Page) {
-  await page.goto('/');
+async function signIn(page: Page, from = '/') {
+  await page.goto(from);
 
   // A node that has not been set up sends every route to the wizard. That is a different condition
   // from a failed sign-in, and worth saying out loud rather than timing out on a selector that is
@@ -114,6 +114,13 @@ async function signIn(page: Page) {
 }
 
 test.describe('signed in', () => {
+  test('a link to an artifact opened signed out lands on that artifact after sign-in', async ({ page }) => {
+    // B-9255: the page asked for, query and fragment included, survives the sign-in at Origin.
+    const link = '/a1b2c3d4e5?view=board#note';
+    await signIn(page, link);
+    await expect(page).toHaveURL((url) => `${url.pathname}${url.search}${url.hash}` === link);
+  });
+
   test('a password sign-in reaches the workspace', async ({ page }) => {
     await signIn(page);
     await expect(page.getByPlaceholder(/find something/i)).toBeVisible();

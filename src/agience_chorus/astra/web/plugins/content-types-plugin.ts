@@ -72,6 +72,8 @@ export interface RawPresentationJson {
   is_container?: boolean;
   creatable?: boolean;
   open_action?: string | null;
+  /** The type's first action: what leads an artifact's action bar, and the op that runs it. */
+  primary?: { label: string; op: string } | null;
   /** `ui://` resource URI for MCP Apps iframe viewer. */
   resource_uri?: string | null;
   /** Server ID that owns this resource (for MCP client routing). */
@@ -149,6 +151,8 @@ export interface ResolvedContentType {
   creatable: boolean;
   /** Action to take when artifact is opened (e.g. "palette"). Null = default window. */
   open_action: string | null;
+  /** The type's first action: what leads an artifact's action bar, and the op that runs it. */
+  primary: { label: string; op: string } | null;
   /** `ui://` resource URI for MCP Apps iframe viewer. Null = use compiled-in viewer. */
   resource_uri: string | null;
   /** Server ID that owns the `ui://` resource. */
@@ -354,6 +358,7 @@ const FALLBACK: ResolvedContentType = {
   is_container: false,
   creatable: false,
   open_action: null,
+  primary: null,
   resource_uri: null,
   resource_server: null,
   container_variant: null,
@@ -429,6 +434,7 @@ function buildDefinitions(typesRoots: string[]): ResolvedContentType[] {
       is_container: Boolean(m.is_container),
       creatable: Boolean(m.creatable),
       open_action: (m.open_action as string | null | undefined) ?? null,
+      primary: primaryOf(m.primary),
       resource_uri: (m.resource_uri as string | null | undefined) ?? null,
       resource_server: (m.resource_server as string | null | undefined) ?? null,
       viewer: (m.viewer as string | null | undefined) ?? null,
@@ -510,4 +516,11 @@ export function contentTypesPlugin(typesRoots: string | string[]): Plugin {
       });
     },
   };
+}
+
+/** A type's `ui.primary`: its label and the op it names, or null when it declares none whole. */
+function primaryOf(value: unknown): { label: string; op: string } | null {
+  if (!value || typeof value !== 'object') return null;
+  const { label, op } = value as { label?: unknown; op?: unknown };
+  return typeof label === 'string' && label && typeof op === 'string' && op ? { label, op } : null;
 }

@@ -1,0 +1,40 @@
+{
+  "content_type": "application/vnd.agience.channel-member+json",
+  "audience": "person",
+  "version": 1,
+  "inherits": [
+    "application/json"
+  ],
+  "description": "Channel member — links a person's account on a channel outside Agience to them in Agience: it names the Key they created for the channel's assistant and holds that Key's token sealed to the adapter's host, which alone opens it, and every message they send there is taken and answered on that Key, so an answer reaches only what they can read. A link with no Key yet is pending: the adapter made it when the person first wrote, with the hash of a one-time code it sent them on the channel, and only someone who holds that code completes it. Revoking or deleting the Key unlinks them.",
+  "ui": {
+    "label": "Channel member",
+    "icon": "user",
+    "color": "#0891b2",
+    "badge_class": "bg-cyan-100 text-cyan-800",
+    "tile_class": "",
+    "modes": ["floating", "preview"],
+    "states": ["view"],
+    "default_mode": "floating",
+    "default_state": "view",
+    "is_container": false,
+    "creatable": true,
+    "resource_uri": "ui://astra/vnd.agience.record.html",
+    "resource_server": "astra",
+    "record": {
+      "titlePath": "title",
+      "fields": [
+        {"path": "channel", "label": "Channel", "editable": false},
+        {"path": "member", "label": "Member", "editable": false}
+      ]
+    }
+  },
+  "context_schema": {
+    "title": {"type": "string", "mutable": true},
+    "channel": {"type": "string", "description": "the adapter's channel, as a message names it (slack)", "mutable": false},
+    "member": {"type": "string", "description": "the person's own id on the channel (a Slack user id)", "mutable": false},
+    "key": {"type": "string", "description": "the Key the person created for the channel's assistant (agent the assistant, reach their own collections)", "mutable": true},
+    "sealed_key": {"type": "object", "description": "that Key's token, sealed to the adapter's host and bound to the Key; only that host opens it", "mutable": true},
+    "code_hash": {"type": "string", "description": "a pending link's one-time code, hashed (sha256); the code itself went only to the member on the channel", "mutable": true},
+    "expires": {"type": "number", "description": "when a pending link's code stops completing it, in seconds since the epoch", "mutable": true}
+  }
+}

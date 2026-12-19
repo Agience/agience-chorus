@@ -1,5 +1,15 @@
 # Contributing to Agience Chorus
 
+## Build and test
+
+No keys or services are needed. [CLAUDE.md](CLAUDE.md) is the brief for a contributor's agent, with
+where the design lives and how the web app is checked.
+
+```bash
+pip install -e '.[all,dev]' agience-ember
+python -m pytest -q src tests --rootdir=src
+```
+
 ## Contributing
 
 Fork, branch from `main`, sign off every commit (`git commit -s`) to certify the

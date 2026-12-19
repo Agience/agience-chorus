@@ -8,6 +8,10 @@ const hooks: {
   onUpdate?: (a: { editor: unknown }) => void;
   onSave?: (v: string) => Promise<unknown>;
   created?: boolean;
+  /** TipTap has not made the editor yet: it answers one whose commands are not there (null). */
+  notReady?: boolean;
+  value?: string;
+  enabled?: boolean;
 } = {};
 const writeDocument = vi.fn(async (..._args: unknown[]) => '{}');
 const exportDocument = vi.fn(async (_id: string) => null);
@@ -49,6 +53,7 @@ vi.mock('@tiptap/react', () => ({
     onCreate?: ({ editor }: { editor: typeof fakeEditor }) => void;
     onUpdate?: (a: { editor: unknown }) => void;
   }) => {
+    if (hooks.notReady) return { ...fakeEditor, commands: null };
     // TipTap runs onCreate once per editor, not once per render.
     if (!hooks.created) options?.onCreate?.({ editor: fakeEditor });
     hooks.created = true;
@@ -62,6 +67,8 @@ vi.mock('@tiptap/react', () => ({
 vi.mock('@tiptap/starter-kit', () => ({
   default: { configure: () => ({}) },
 }));
+
+vi.mock('@tiptap/extension-table', () => ({ TableKit: { configure: () => ({}) } }));
 
 vi.mock('@tiptap/extension-placeholder', () => ({
   default: {
@@ -101,8 +108,10 @@ vi.mock('@/api/authorship', () => ({
 }));
 
 vi.mock('@/hooks/useDebouncedSave', () => ({
-  useDebouncedSave: (_v: string, o: { onSave: (v: string) => Promise<unknown> }) => {
+  useDebouncedSave: (v: string, o: { onSave: (v: string) => Promise<unknown>; enabled?: boolean }) => {
     hooks.onSave = o.onSave;
+    hooks.value = v;
+    hooks.enabled = o.enabled;
     return {
     isSaving: false,
     lastSaved: null,
@@ -121,6 +130,7 @@ describe('MarkdownCardViewer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     hooks.created = false;
+    hooks.notReady = false;
     shown.md = '# Title\n\nBody';
   });
 
@@ -144,6 +154,32 @@ describe('MarkdownCardViewer', () => {
     expect(writeDocument).toHaveBeenCalledWith(
       'markdown-1', shown.md, JSON.stringify([[19, 27, { app: 'clipboard' }]]), version,
     );
+  });
+
+  it('never saves on open, however the editor writes what it loaded', () => {
+    // The editor writes a table it cannot hold as one run of text; loading it is still no edit.
+    const stored = { ...md, content: '| a | b |\n| --- | --- |\n| 1 | 2 |' };
+    shown.md = 'ab12';
+    render(<MarkdownCardViewer artifact={stored} state="edit" />);
+    act(() => hooks.onUpdate?.({ editor: fakeEditor }));
+    expect(hooks.value).toBe(stored.content);
+    expect(hooks.enabled).toBe(false);
+    expect(fakeEditor.commands.setContent).toHaveBeenCalledWith(stored.content, { emitUpdate: false });
+    // A real edit is saved.
+    shown.md = 'ab12 and more';
+    act(() => hooks.onUpdate?.({ editor: fakeEditor }));
+    expect(hooks.value).toBe('ab12 and more');
+    expect(hooks.enabled).toBe(true);
+  });
+
+  it('names every toolbar button for a screen reader, and says which marks are on', () => {
+    render(<MarkdownCardViewer artifact={md} state="edit" />);
+    for (const name of ['Heading 1', 'Bold (Ctrl+B)', 'Bullet list', 'Undo (Ctrl+Z)',
+                        'Export with its authorship summary and claim check']) {
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+    expect(screen.getByRole('button', { name: 'Bold (Ctrl+B)' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getAllByRole('button').filter((b) => !b.getAttribute('aria-label') && !b.textContent?.trim())).toEqual([]);
   });
 
   it('exports with the authorship summary from the toolbar', async () => {
@@ -188,5 +224,41 @@ describe('MarkdownCardViewer', () => {
     // The window header holds the artifact's one title; the editor has none of its own.
     expect(screen.queryByPlaceholderText('Title…')).not.toBeInTheDocument();
     expect(screen.queryByTestId('rendered-markdown')).not.toBeInTheDocument();
+  });
+
+  it('loads the stored text that arrives while the editor has focus, and saves nothing', () => {
+    // The text is read after the view opens; a tap has put the focus in the editor meanwhile.
+    const empty = { ...md, content: '' };
+    shown.md = '';
+    const view = render(<MarkdownCardViewer artifact={empty} state="edit" />);
+    fakeEditor.isFocused = true;
+    const table = '| Part | Count |\n| --- | --- |\n| Valve | 2 |';
+    shown.md = table;
+    view.rerender(<MarkdownCardViewer artifact={{ ...md, content: table }} state="edit" />);
+    fakeEditor.isFocused = false;
+    expect(fakeEditor.commands.setContent).toHaveBeenLastCalledWith(table, { emitUpdate: false });
+    expect(hooks.value).toBe(table);
+    expect(hooks.enabled).toBe(false);
+  });
+
+  it('keeps an edit of the person\'s own when other text arrives, and saves it', () => {
+    render(<MarkdownCardViewer artifact={md} state="edit" />);
+    shown.md = '# Title\n\nBody and more';
+    act(() => hooks.onUpdate?.({ editor: fakeEditor }));
+    expect(hooks.enabled).toBe(true);
+  });
+
+  it('saves nothing when the editor is made only after the stored text arrived', () => {
+    // A browser makes the editor after the first renders: the note's text is already there by then.
+    const table = '| Part | Count |\n| --- | --- |\n| Valve | 2 |';
+    hooks.notReady = true;
+    const view = render(<MarkdownCardViewer artifact={{ ...md, content: '' }} state="edit" />);
+    view.rerender(<MarkdownCardViewer artifact={{ ...md, content: table }} state="edit" />);
+    shown.md = table;
+    hooks.notReady = false;
+    view.rerender(<MarkdownCardViewer artifact={{ ...md, content: table }} state="edit" />);
+    expect(fakeEditor.commands.setContent).toHaveBeenLastCalledWith(table, { emitUpdate: false });
+    expect(hooks.value).toBe(table);
+    expect(hooks.enabled).toBe(false);
   });
 });

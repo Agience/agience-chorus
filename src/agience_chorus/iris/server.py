@@ -737,6 +737,43 @@ async def send_message(
 
 
 # ---------------------------------------------------------------------------
+# Tool: link_channel
+# ---------------------------------------------------------------------------
+
+@mcp.tool(
+    description=(
+        "Link your account on a channel (Slack) to Agience, so the assistant answers you there "
+        "from what you can read. Give the code the assistant sent you on the channel, and the id "
+        "and sealed token of the Key you created for it, sealed to iris (Key: agent the "
+        "channel's assistant, sealed_to iris): only iris opens it."
+    )
+)
+async def link_channel(code: str, key_id: str, sealed_key: dict) -> str:
+    """
+    Args:
+        code: The one-time code the assistant sent you on the channel, live for ten minutes.
+        key_id: The id of the Key you created for the channel's assistant.
+        sealed_key: The Key's token as its create answered it sealed to iris
+            (`issued.sealed.token_hash.iris`).
+    """
+    from agience_chorus.iris import slack_watch
+
+    cfg = slack_watch.Config()
+    if cfg.missing():
+        return json.dumps({"error": "no channel adapter is set up on this host"})
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            store = slack_watch.Store(cfg, client)
+            directory = await slack_watch.Directory().read(store)
+            linked = await slack_watch.link(store, directory, code, key_id, sealed_key)
+    except LookupError as exc:
+        return json.dumps({"error": str(exc)})
+    except httpx.HTTPError as exc:
+        return json.dumps({"error": "the registry could not be read or written: %s" % exc})
+    return json.dumps({"linked": linked.get("member"), "key": key_id})
+
+
+# ---------------------------------------------------------------------------
 # Tool: get_messages
 # ---------------------------------------------------------------------------
 
@@ -1200,8 +1237,15 @@ def create_server_app():
 
 
 async def server_startup() -> None:
-    """Run Iris startup tasks. The trust map is on disk; nothing to fetch."""
+    """Run Iris startup tasks. The trust map is on disk; nothing to fetch. The Slack channel adapter
+    starts here when it is turned on (`slack_watch.start`); it never fails the boot."""
     await _auth.startup()
+    try:
+        from agience_chorus.iris import slack_watch
+
+        slack_watch.start()
+    except Exception:  # noqa: BLE001
+        log.warning("iris: the Slack channel adapter failed to start", exc_info=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1267,7 +1311,7 @@ def _mcp_exchange(endpoint: str, method: str, params: dict, auth: Optional[str])
 
 
 async def _server_auth(client: httpx.AsyncClient, context: dict, server_artifact_id: str,
-                       endpoint: str) -> Optional[str]:
+                       endpoint: str, headers: Optional[dict] = None) -> Optional[str]:
     """The one place a server artifact's credential is read, so where it lives can change here alone
     (later, secrets become their own artifact that servers reference).
 
@@ -1279,7 +1323,7 @@ async def _server_auth(client: httpx.AsyncClient, context: dict, server_artifact
         return key.strip()
     secret_id = (context.get("transport") or {}).get("secret_id")
     if secret_id:
-        return await _fetch_secret_material(client, secret_id, server_artifact_id, endpoint=endpoint)
+        return await _fetch_secret_material(client, secret_id, server_artifact_id, headers, endpoint=endpoint)
     return None
 
 
@@ -1338,6 +1382,13 @@ async def use_server_tool(server_artifact_id: str, tool: str, arguments: Optiona
     return json.dumps({"error": evidence.get("detail") or "no MCP server named", "status": 400})
 
 
+def _unrelayed(method: str) -> Optional[str]:
+    """The refusal of a method the platform does not relay, before anything is read; None for one it does."""
+    if method in _RELAYED_METHODS:
+        return None
+    return json.dumps({"error": f"method {method!r} is not relayed; one of {sorted(_RELAYED_METHODS)}"})
+
+
 @mcp.tool(
     description=(
         "Send one MCP request (tools/list, tools/call, resources/list, resources/read, "
@@ -1350,12 +1401,21 @@ async def use_server_tool(server_artifact_id: str, tool: str, arguments: Optiona
     annotations=ToolAnnotations(openWorldHint=True),
 )
 async def call_mcp_server(server_artifact_id: str, method: str, params: Optional[dict] = None) -> str:
-    if method not in _RELAYED_METHODS:
-        return json.dumps({"error": f"method {method!r} is not relayed; one of {sorted(_RELAYED_METHODS)}"})
+    if _unrelayed(method):
+        return _unrelayed(method)
     try:
         headers = _require_user_headers()
     except MissingDelegationError as exc:
         return json.dumps({"error": f"call_mcp_server refused: {exc}"})
+    return await call_server(headers, server_artifact_id, method, params)
+
+
+async def call_server(headers: dict, server_artifact_id: str, method: str, params: Optional[dict] = None) -> str:
+    """`call_mcp_server` as the principal `headers` carry: the caller's delegation, or a grant key a
+    person issued (the Slack channel adapter's, `slack_watch`). The card is read, `invoke` checked and
+    the key released as that principal."""
+    if _unrelayed(method):
+        return _unrelayed(method)
     async with httpx.AsyncClient(timeout=20) as client:
         resp = await client.get(artifact_url(MANTLE_URI, server_artifact_id), headers=headers)
         if resp.status_code == 404:
@@ -1379,7 +1439,7 @@ async def call_mcp_server(server_artifact_id: str, method: str, params: Optional
         except (_egress.EgressError, ValueError) as exc:
             return json.dumps({"error": str(exc), "status": 503})
         try:
-            auth = await _server_auth(client, context, server_artifact_id, endpoint)
+            auth = await _server_auth(client, context, server_artifact_id, endpoint, headers)
         except SecretUnavailable as exc:
             return json.dumps({"error": str(exc), "status": 403})
     try:

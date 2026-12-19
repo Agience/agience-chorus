@@ -23,6 +23,10 @@
       "description": "Send a templated transactional email driven by a triggering artifact (autoresponder, welcome, receipt, usage warning, etc.)"
     },
     {
+      "name": "link_channel",
+      "description": "Link your account on a channel (Slack) to Agience, so the assistant answers you there from what you can read. Give the code the assistant sent you on the channel, and the id and sealed token of the Key you created for it, sealed to iris (Key: agent the channel's assistant, sealed_to iris): only iris opens it."
+    },
+    {
       "name": "send_message",
       "description": "Send a message via a registered channel adapter (Telegram, Slack, email). The message is routed through the platform's channel infrastructure"
     },

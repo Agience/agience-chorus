@@ -26,6 +26,11 @@ import { CHAT_CONTENT_TYPE, TRANSFORM_CONTENT_TYPE } from '@/utils/content-type'
 import { describeRefusals, holdStepGrants } from '@/api/stepGrants';
 import { toast } from 'sonner';
 import { getArtifact, invokeWithContext, listLinks } from '@/api/artifacts';
+import { listRoles } from '@/api/collections';
+import { itemTitle, reachTitles } from '@/api/itemTitles';
+import { runWorkflowNow, RunNotConfirmed } from '@/api/runNow';
+import ReachList from '@/components/common/ReachList';
+import { confirmRunNow } from '@/components/common/confirmRun';
 import { mergeViewContext } from './mergeViewContext';
 import { notIn, textEntries, unique } from '@/display-state/lists';
 import { getContentType } from '@/registry/content-types';
@@ -118,35 +123,6 @@ function readableError(e: unknown): string {
   if (typeof detail === 'string' && detail) return detail;
   if (e instanceof Error && e.message) return e.message;
   return String(e);
-}
-
-/** An item's title as the person knows it: its context's title, else its name; at most 200 characters. */
-function itemTitle(doc: { context?: unknown; name?: unknown }): string {
-  const c = safeParseArtifactContext(doc.context) as Record<string, unknown>;
-  const title = typeof c.title === 'string' && c.title ? c.title : (typeof doc.name === 'string' ? doc.name : '');
-  return title.trim().slice(0, 200);
-}
-
-/** The titles of the items a run reaches, in order, read in the person's session; `known` gives the ones
- *  already in hand. An item with no title, or one the person cannot read, shows as "Untitled item". */
-async function reachTitles(ids: string[], known: Record<string, string>): Promise<string[]> {
-  return Promise.all(ids.map(async (id) => {
-    if (known[id]) return known[id];
-    try {
-      return itemTitle(await getArtifact(id)) || 'Untitled item';
-    } catch {
-      return 'Untitled item';
-    }
-  }));
-}
-
-/** The items a confirm grants access to, by title. */
-function ReachList({ titles }: { titles: string[] }) {
-  return (
-    <ul className="max-h-48 list-disc overflow-auto pl-5 text-sm" aria-label="Items it reaches">
-      {titles.map((t, i) => <li key={i}>{t}</li>)}
-    </ul>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -658,6 +634,46 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         return;
       }
 
+      // A permission slip is approved by its person: their own passkey signs it at Origin's /slip
+      // page, and the signed slip is saved on this artifact at the version read. Only the hosted
+      // slip, and only after the person has read what it allows.
+      case 'sign_slip': {
+        const { SLIP_CONTENT_TYPE, signStoredSlip, slipTerms } = await import('@/api/slips');
+        if (typeOf(artifact) !== SLIP_CONTENT_TYPE || !artifact.id) {
+          sendError(req.id, -32000, 'Only a permission slip is signed here');
+          return;
+        }
+        if (!confirmDialog) {
+          sendError(req.id, -32000, 'sign_slip needs the host confirmation dialog');
+          return;
+        }
+        if (credentialRequestPending.current) {
+          sendError(req.id, -32000, 'Another approval is already open');
+          return;
+        }
+        credentialRequestPending.current = true;
+        try {
+          const approved = await confirmDialog.confirm({
+            title: 'Approve this permission slip?',
+            description: `${slipTerms(artifact.content || '{}')} You sign it with your passkey at Origin, `
+              + 'in the window that opens next.',
+            confirmLabel: 'Continue at Origin',
+            tone: 'warn',
+          });
+          if (!approved) {
+            sendError(req.id, -32000, 'You did not approve the slip');
+            return;
+          }
+          const signed = await signStoredSlip(String(artifact.id));
+          sendResponse(req.id, { content: [{ type: 'text', text: JSON.stringify({ signed: true, slip: signed }) }] });
+        } catch (e) {
+          sendError(req.id, -32000, `Approving failed: ${readableError(e)}`);
+        } finally {
+          credentialRequestPending.current = false;
+        }
+        return;
+      }
+
       // Archiving a Key ends its token: the hosted Key, and no other.
       case 'delete_api_key': {
         if (!hasToken(artifact)) {
@@ -738,38 +754,11 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         }
         credentialRequestPending.current = true;
         try {
-          const workflowId = String(artifact.id ?? '');
-          const links = await listLinks(workflowId).catch(() => ({}));
-          const answer = await proxyToolCall('workflow_reach', { workflow_id: workflowId, context: ctxArg, links }, 'lumen');
-          const reach = JSON.parse(answer.content?.[0]?.text ?? '{}') as { resources?: unknown; error?: unknown };
-          const resources = textEntries(reach.resources);
-          if (!resources.includes(workflowId)) {
-            sendError(req.id, -32000, `Running failed: ${typeof reach.error === 'string' ? reach.error
-              : 'Lumen could not say what this run reaches'}`);
-            return;
-          }
-          const title = String((ctxArg as Record<string, unknown>).title || 'Workflow');
-          const titles = await reachTitles(resources, { [workflowId]: title });
-          const approved = await confirmDialog.confirm({
-            title: 'Run this workflow now?',
-            description: 'It runs once, now, as you, reading, writing and running operations in these items '
-              + 'and what they contain, and nowhere else. You approve this one run at Origin, in the window '
-              + 'that opens next.',
-            customContent: <ReachList titles={titles} />,
-            confirmLabel: 'Continue at Origin',
-            tone: 'warn',
-          });
-          if (!approved) {
-            sendError(req.id, -32000, 'You did not run the workflow');
-            return;
-          }
-          const { approveRunAtOrigin } = await import('@/api/jobGrants');
-          const { job, grantId } = await approveRunAtOrigin(workflowId, resources, title);
-          const result = await proxyToolCall('run_workflow_now',
-            { workflow_id: workflowId, job, job_grant: grantId, context: ctxArg }, 'lumen');
+          const result = await runWorkflowNow(String(artifact.id ?? ''), ctxArg as Record<string, unknown>,
+            (titles) => confirmRunNow(confirmDialog, titles));
           sendResponse(req.id, result);
         } catch (e) {
-          sendError(req.id, -32000, `Running failed: ${readableError(e)}`);
+          sendError(req.id, -32000, e instanceof RunNotConfirmed ? e.message : `Running failed: ${readableError(e)}`);
         } finally {
           credentialRequestPending.current = false;
         }
@@ -844,14 +833,28 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
           sendError(req.id, -32602, 'describe_items takes 1 to 100 item ids');
           return;
         }
-        const out: Record<string, { title: string; content_type: string }> = {};
+        const out: Record<string, { title: string; content_type: string; actions?: string[] }> = {};
         await Promise.all(ids.map(async (id) => {
           try {
             const doc = await getArtifact(id);
-            out[id] = { title: itemTitle(doc), content_type: String(doc.content_type ?? '') };
+            // What the person may do there, as the store answered it with the item.
+            const held = (doc as { allowed_actions?: unknown }).allowed_actions;
+            out[id] = { title: itemTitle(doc), content_type: String(doc.content_type ?? ''),
+                        ...(Array.isArray(held) ? { actions: textEntries(held) } : {}) };
           } catch { /* one the person cannot read is left out */ }
         }));
         sendResponse(req.id, { content: [{ type: 'text', text: JSON.stringify({ items: out }) }] });
+        return;
+      }
+
+      case 'list_roles': {
+        // The roles a grant or a key is made at, each with its actions, as Mantle answers them.
+        try {
+          const roles = await listRoles();
+          sendResponse(req.id, { content: [{ type: 'text', text: JSON.stringify({ roles }) }] });
+        } catch (e) {
+          sendError(req.id, -32000, `The roles could not be read: ${readableError(e)}`);
+        }
         return;
       }
 

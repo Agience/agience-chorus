@@ -33,6 +33,7 @@ const OAuthCallback = lazy(() => import('./pages/OAuthCallback'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const SetupWizard = lazy(() => import('./pages/SetupWizard'));
 const InviteClaimPage = lazy(() => import('./pages/InviteClaimPage'));
+const PhoneFacet = lazy(() => import('./phone/PhoneFacet'));
 const ResetPassword = lazy(() => import('./pages/ResetPassword'));
 const VerifyEmail = lazy(() => import('./pages/VerifyEmail'));
 // The converse facet of crystal.workbench — the crystal layer's visible face (§12).
@@ -194,6 +195,25 @@ function AppRoutes() {
             </ContentTypesProvider>
           </LoginProtected>
           </ArtifactPath>
+        } />
+        {/* The phone Facet (phone/PhoneFacet): the installable app's start URL. Static segment,
+            so it ranks above the /:artifactId dynamic route. */}
+        <Route path="/phone" element={
+          <LoginProtected>
+            <ContentTypesProvider>
+              <CollectionsProvider>
+                <WorkspacesProvider addressed={false}>
+                  <WorkspaceProvider>
+                    <ShareProvider>
+                      <Suspense fallback={<Spinner />}>
+                        <PhoneFacet />
+                      </Suspense>
+                    </ShareProvider>
+                  </WorkspaceProvider>
+                </WorkspacesProvider>
+              </CollectionsProvider>
+            </ContentTypesProvider>
+          </LoginProtected>
         } />
         {/* crystal.workbench — converse (lumen tekton) + the activated crystal panel.
             Static segment, so it ranks above the /:artifactId dynamic route. */}

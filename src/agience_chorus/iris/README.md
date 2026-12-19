@@ -24,6 +24,7 @@ Implemented (live):
 | `notify_inbound` | Notify the operator about an inbound lead/artifact (contact form, newsletter subscribe, webhook, etc.) |
 | `send_templated_email` | Send a templated transactional email driven by a triggering artifact (autoresponder, welcome, receipt, usage warning, etc.) |
 | `send_message` | Send a message via a registered channel adapter (Telegram, Slack, email). The message is routed through the platform's channel infrastructure |
+| `link_channel` | Link your account on a channel (Slack) to Agience, so the assistant answers you there from what you can read. Give the code the assistant sent you on the channel, and the id and sealed token of the Key you created for it, sealed to iris (Key: agent the channel's assistant, sealed_to iris): only iris opens it. |
 | `get_messages` | Poll a channel adapter for new messages since a given cursor. Returns message list sorted by time |
 | `list_channels` | List registered channel adapters for the current user. Returns available channels and their connection status |
 | `fetch_url` | Fetch content from a URL and return it inline |

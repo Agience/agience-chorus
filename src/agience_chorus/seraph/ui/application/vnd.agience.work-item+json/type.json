@@ -1,0 +1,62 @@
+{
+  "content_type": "application/vnd.agience.work-item+json",
+  "version": 1,
+  "inherits": [
+    "application/json"
+  ],
+  "description": "Agience Work item: one piece of work on a queue. Put it in the collection an Agent works and the agent claims it, holds it under a lease, and settles it done or failed. Its state is its place on the queue: pending while it waits, claimed while an agent holds it, done once settled. A failed item goes back to pending.",
+  "workflow": {
+    "field": "state",
+    "initial": "pending",
+    "states": {
+      "pending": {},
+      "claimed": {},
+      "done": {"closes": true}
+    },
+    "transitions": [
+      {"from": "pending", "to": "claimed"},
+      {"from": "claimed", "to": "pending"},
+      {"from": "claimed", "to": "done"}
+    ],
+    "queue": {"open": "pending", "held": "claimed", "done": "done"}
+  },
+  "ui": {
+    "label": "Work item",
+    "icon": "inbox",
+    "color": "#3b82f6",
+    "badge_class": "bg-blue-100 text-blue-800",
+    "tile_class": "",
+    "modes": [
+      "floating",
+      "preview"
+    ],
+    "states": [
+      "view",
+      "edit"
+    ],
+    "default_mode": "floating",
+    "default_state": "view",
+    "is_container": false,
+    "creatable": true,
+    "viewer": null
+  },
+  "context_schema": {
+    "title": {
+      "type": "string",
+      "mutable": true
+    },
+    "state": {
+      "type": "string",
+      "label": "State",
+      "enum": ["pending", "claimed", "done"],
+      "description": "Where the item stands on its queue. The queue writes it: a claim, a release, a settle.",
+      "mutable": false
+    },
+    "priority": {
+      "type": "integer",
+      "label": "Priority",
+      "description": "Higher is claimed first; items of one priority are claimed oldest first.",
+      "mutable": true
+    }
+  }
+}

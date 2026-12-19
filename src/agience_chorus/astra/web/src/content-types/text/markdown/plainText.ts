@@ -3,6 +3,8 @@ import { Node } from '@tiptap/react';
 /** The serializer's slice of tiptap-markdown's state that this node writes through. */
 interface SerializerState {
   out: string;
+  /** Set while a table's row is written. */
+  inTable?: boolean;
   text: (text: string, escape?: boolean) => void;
 }
 
@@ -42,7 +44,9 @@ export const PlainMarkdownText = Node.create({
           const text = node.text ?? '';
           const start = state.out.length;
           state.text(text);
-          state.out = state.out.slice(0, start) + relaxBrackets(state.out.slice(start), text);
+          const written = relaxBrackets(state.out.slice(start), text);
+          // A bare `|` in a cell would end the cell, so in a table it is written escaped.
+          state.out = state.out.slice(0, start) + (state.inTable ? written.replace(/\|/g, '\\|') : written);
         },
         parse: {},
       },

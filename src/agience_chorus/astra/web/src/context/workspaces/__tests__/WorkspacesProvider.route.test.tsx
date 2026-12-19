@@ -112,6 +112,22 @@ function renderAt(url: string) {
 }
 
 describe('WorkspacesProvider route and selection', () => {
+  // A page whose address is its own (the phone Facet's /phone) keeps it as the selection changes.
+  it('leaves an unaddressed page at its own address', async () => {
+    listWorkspacesMock.mockResolvedValue([inbox, wsB]);
+    render(
+      <MemoryRouter initialEntries={['/phone']}>
+        <Routes>
+          <Route path="/phone" element={<WorkspacesProvider addressed={false}><Probe /></WorkspacesProvider>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('ws-inbox'));
+    fireEvent.click(screen.getByText('tab b'));
+    await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('ws-b'));
+    expect(screen.getByTestId('path')).toHaveTextContent('/phone');
+  });
+
   // A tab switch that replaced the route would make Back leave the app.
   it('keeps each open workspace in the history: Back returns to the first, Forward to the second', async () => {
     listWorkspacesMock.mockResolvedValue([inbox, wsB]);

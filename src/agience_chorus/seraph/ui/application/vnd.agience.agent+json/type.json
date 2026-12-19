@@ -4,7 +4,7 @@
   "inherits": [
     "application/json"
   ],
-  "description": "Agience Agent: works the items of one queue under one role. Its subscription delivers each item in the queue at least once, and its handler does one item. An item whose lease lapses while its handler runs is delivered again, so a handler is idempotent per item id: running it twice for one item leaves the same result as running it once. The agent names no model or vendor; the handler decides how an item is done.",
+  "description": "Agience Agent: works the items of one queue under one role. An item is a Work item (application/vnd.agience.work-item+json) put in the queue, or any artifact whose type's workflow declares a queue. Its subscription delivers each item in the queue at least once, and its handler does one item. An item whose lease lapses while its handler runs is delivered again, so a handler is idempotent per item id: running it twice for one item leaves the same result as running it once. The agent names no model or vendor; the handler decides how an item is done.",
   "ui": {
     "label": "Agent",
     "icon": "cpu",
@@ -44,7 +44,7 @@
       "type": "string",
       "label": "Queue",
       "editor": "link",
-      "description": "The collection the agent works: each artifact in it is one item.",
+      "description": "The collection the agent works: each artifact in it is one item, a Work item (application/vnd.agience.work-item+json) or any artifact whose type's workflow declares a queue.",
       "mutable": true
     },
     "subscription": {

@@ -9,8 +9,8 @@ function recall(request: SearchRequest): Promise<SearchResponse> {
   return coreSearch(composedQuery(request));
 }
 
-/** The search panel's `exact`, `tag` and `types` written into the query text as the filters they
- * stand for. Mantle runs the text as it is. */
+/** The search panel's `exact`, `tag` and `types`, and the request's `collection_id`, written into
+ * the query text as the filters they stand for. Mantle runs the text as it is. */
 function composedQuery(body: SearchRequest): string {
   const parts: string[] = [];
   const text = body.query_text.trim();
@@ -19,6 +19,7 @@ function composedQuery(body: SearchRequest): string {
   if (tag) parts.push(body.tag_exact ? `tag:="${tag.replace(/"/g, '')}"` : `tag:${tag.replace(/\s+/g, '')}`);
   const types = (body.types ?? []).map((t) => t.trim()).filter((t) => t && !t.includes(','));
   if (types.length) parts.push(`type:${types.join(',')}`);
+  if (body.collection_id) parts.push(`collection_id:${body.collection_id}`);
   return parts.join(' ');
 }
 

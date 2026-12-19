@@ -1,6 +1,7 @@
-import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { popKeptPath, rememberReturnPath } from './postLoginRedirect';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -9,6 +10,15 @@ interface ProtectedRouteProps {
 const LoginProtected: React.FC<ProtectedRouteProps> = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+
+  // A sign-in at Origin comes back to the app's root, not to the sign-in page: once signed in,
+  // the page kept when the person was sent to sign in is opened.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const kept = popKeptPath();
+    if (kept && kept !== `${location.pathname}${location.search}${location.hash}`) navigate(kept, { replace: true });
+  }, [isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hasGrantKeys = (() => {
     // If a grant key is present in the URL, allow entry immediately
@@ -41,9 +51,9 @@ const LoginProtected: React.FC<ProtectedRouteProps> = ({ children }) => {
   }
 
   if (!isAuthenticated && !hasGrantKeys) {
-    console.log('[LoginProtected] not authenticated — redirecting to /login');
-    // Redirect to login page with the intended destination
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    // The page asked for is kept across the sign-in at Origin, which router state does not survive.
+    rememberReturnPath(`${location.pathname}${location.search}${location.hash}`);
+    return <Navigate to="/login" replace />;
   }
 
   console.log('[LoginProtected] authenticated — rendering app');

@@ -5,10 +5,28 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-18
+
+### Fixed
+- The workflow view keeps saying a run waits for approval at Origin, and shows the run's result, when the app sends the workflow again during the run: a read that answers takes back only what a read said.
+- A paste of text copied out of an artifact is recorded as pasted from that artifact, where it was recorded as pasted from the clipboard, so the claim check counts a paste of the author's own text as theirs and an export names the source artifact. The editors note which artifact a copy or cut came from; any other paste is still from the clipboard.
+- The Share dialog names a member of a workspace who joined by an invite the owner sent, by their name (else their address), where it showed an id.
+
+### Added
+- A permission slip opens in its own window: what it lets someone do, on what and until when, and an Approve button. Approving shows those terms once more, then the person signs it with their own passkey at Origin, and the signed slip is saved on the slip.
+- An artifact edited in two places says so in its window: who wrote the other version and when. Compare shows both side by side, and a person who can edit keeps either one or writes a merge, which settles the two with a version naming both.
+
+### Changed
+- An approval can be withdrawn as well as approved or declined.
+
+### Fixed
+- A person who holds Share on an item, such as a Collaborator, can invite from its Share dialog. The dialog reads the right to invite from the person's own actions on the item, not from whether they may read the full list of who has access.
+- An invite to more than you hold is refused with what it would grant on an item the core holds too, as it already was elsewhere: the invite Mantle narrowed is revoked before any mail goes out.
+
 ## [0.5.9] - 2026-12-12
 
 ### Fixed
-- The workflow view gives each read (the catalog, and the operator and item names) 30 seconds. A read that does not answer in that time is named in the view, where before it read for ever; a run keeps no deadline. A card the host never sends is reported after the same wait, and a catalog that is not an object is a failed read.
+- The workflow view gives each read (the catalogue, and the operator and item names) 30 seconds. A read that does not answer in that time is named in the view, where before it read for ever; a run keeps no deadline. An artifact the host never sends is reported after the same wait, and a catalogue that is not an object is a failed read.
 
 ### Changed
 - Comments and test notes state each rule as the rule, with no internal ids. The bundles that embed Crystal's workflow code are rebuilt to match it.
@@ -31,7 +49,7 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 - Sharing an item made on the core asks Mantle for its preview and who has access, and makes, changes and revokes its grants there. Origin is asked only for an invite's address and its mail.
 - Each artifact window's close button, and the editor's, is named Close and the artifact's title.
 - Every way to assign an artifact to collections opens one picker, titled "Assign 1 artifact to collections" (or the count), with a confirm button that reads Assign.
-- A workspace made by dropping artifacts on the header is named from them (the first one's name, and how many more), and one made from an untitled workspace card from the card, so no workspace is made unnamed.
+- A workspace made by dropping artifacts on the header is named from them (the first one's name, and how many more), and one made from an untitled workspace artifact from that artifact, so no workspace is made unnamed.
 - An empty workspace offers only what fills it: New artifact, Upload, or drop a file. Create a workspace is offered only when no workspace is open.
 - A new artifact named after its type (Untitled Markdown) takes its name from its first line when it is saved with one. A name the person gives is never replaced.
 - A workspace tab reads its name alone; only workspaces that share a name add the day or the minute they were made, and no label shows seconds.
@@ -63,11 +81,11 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 - The workflow view names each step's buttons (Move Step 2 up, Remove Step 2), disables up on the first step and down on the last, says when a move is saved or why it failed, keeps focus on the moved step, and names its schedule fields. An artifact window opens within the screen on a phone.
 - A workspace's Filters button opens the drawer that holds the state filters, Sort and View, which had no control to open it; on a narrow screen the drawer wraps onto a second row instead of cutting Sort and View off.
 - Assign to collections lists what Search finds for the name typed, shows the last list at once while it reads again, never offers "No collections yet" for a selection already in a collection, says whether each row is ticked, and names its search box.
-- A drop onto a collection's card adds through the same path as a drop on the open collection, in the person's own session, so a collaborator can open what was dropped. A type's drop names the native target its op dispatches to, and the web app takes that path itself for the platform's add.
+- A drop onto a collection in a list adds through the same path as a drop on the open collection, in the person's own session, so a collaborator can open what was dropped. A type's drop names the native target its op dispatches to, and the web app takes that path itself for the platform's add.
 - A timer can run on changes in a collection from its own view: Runs offers "When something changes in a collection", the collection is chosen by title, and the changes are named in words (an artifact added, changed or removed).
 - The New workspace dialog's Create reads Creating… and cannot be pressed again while the workspace is made, a refused create is explained in the dialog, which stays open with what was typed, and the Description box is named by its label.
 - The header's Ask anything box keeps the question when its chat cannot be made, so it can be sent again, and is named Ask anything for a screen reader.
-- A refused drop on a card names the server's reason instead of the request's status code, and an item a drop did not take says why: the server's reason when it gives one, else that it could not be read with the drop or the card does not take its type.
+- A refused drop on an artifact names the server's reason instead of the request's status code, and an item a drop did not take says why: the server's reason when it gives one, else that it could not be read with the drop or the artifact does not take its type.
 - A collection created from the collection picker is ticked beside those already ticked and shows at once in the sidebar and every list. The picker lists collections and workspaces in one call and says so when that call fails.
 - An artifact's editor and its dialog change its collections in one membership call. A refused change is shown, and the content edit saved with it is kept.
 - A persona tool whose answer reports a failure sets `isError` on its result and keeps the same JSON body. A refused document write also carries the server's reason as `detail`.

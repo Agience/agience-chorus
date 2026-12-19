@@ -1,6 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
+import { TableKit } from '@tiptap/extension-table';
 import { Markdown } from 'tiptap-markdown';
 import { normalizeContentType } from '@/utils/content-type';
 import { mediaKindOf } from '@/registry/content-types';
@@ -8,12 +9,12 @@ import { mediaKindOf } from '@/registry/content-types';
 /** Lightweight read-only markdown renderer via TipTap — no dark-mode CSS side-effects. */
 function MarkdownRenderer({ content }: { content: string }) {
   const editor = useEditor({
-    extensions: [StarterKit, Markdown],
+    extensions: [StarterKit, TableKit.configure({ table: { resizable: false } }), Markdown],
     content,
     editable: false,
     immediatelyRender: false,
   });
-  return <EditorContent editor={editor} className="prose prose-sm max-w-none text-gray-900" />;
+  return <EditorContent editor={editor} className="prose prose-sm max-w-none text-gray-900 prose-table:block prose-table:overflow-x-auto" />;
 }
 
 interface ContentRendererProps {
@@ -34,7 +35,7 @@ function ContentError({ message }: { message: string }) {
  * extension, or (as a fallback) the content's own structure.
  *
  * Media types (image/video/audio/pdf, as the type registry resolves the MIME type) with an
- * absolute http(s) URI render as embedded media. Everything else renders as text: JSON, JavaScript,
+ * absolute http(s) or `blob:` URI render as embedded media. Everything else renders as text: JSON, JavaScript,
  * Python, XML, and YAML render as labeled code blocks, markdown renders
  * via the TipTap-based MarkdownRenderer, and unrecognized types fall back
  * to plain text. When content is empty and a URI is provided for a
@@ -47,8 +48,8 @@ export function ContentRenderer({ content, mime, filename, uri, error }: Content
   const mediaUrl = useMemo(() => {
     const candidate = typeof uri === 'string' && uri.trim() ? uri.trim() : '';
     if (!candidate) return undefined;
-    // Only attempt to embed absolute URLs for safety/portability.
-    if (candidate.startsWith('http://') || candidate.startsWith('https://')) return candidate;
+    // Only absolute URLs are embedded: http(s), or a `blob:` URL holding bytes already read.
+    if (/^(https?:\/\/|blob:)/i.test(candidate)) return candidate;
     return undefined;
   }, [uri]);
 

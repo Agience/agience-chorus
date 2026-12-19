@@ -14,7 +14,7 @@ import { useAuth } from '../hooks/useAuth'
 import { get } from '../api/api'
 import { originSignInUrl } from '../auth/originSignIn'
 import AuthLayout from '../components/layout/AuthLayout'
-import { postLoginRedirectTarget, rememberSpLogin } from '../auth/postLoginRedirect'
+import { postLoginRedirectTarget, rememberReturnPath } from '../auth/postLoginRedirect'
 import { reasonSaid, signInReason } from '../auth/sessionEnd'
 import { getRuntimeConfig } from '../config/runtime'
 import { issueSpState } from '@/display-state/spState'
@@ -188,7 +188,7 @@ const Login: React.FC = () => {
   // never posts a password or a code itself. A service provider waiting on this page is returned
   // to once the sign-in comes back (`postLoginRedirect`).
   const signInAtOrigin = (provider: string = 'local') => {
-    if (returnsTokenToSp) rememberSpLogin(`${location.pathname}${location.search}`)
+    if (returnsTokenToSp) rememberReturnPath(`${location.pathname}${location.search}`)
     void login(provider, setupOperatorToken)
   }
 

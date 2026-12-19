@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
 import MDEditor from '@uiw/react-md-editor';
 import { SAFE_MARKDOWN_PREVIEW_OPTIONS } from './safeMarkdownPreview';
+import { sourceOfPaste } from '@/utils/copySource';
+import type { Source } from '@/utils/pasteRanges';
 
 interface MarkdownEditorProps {
   content: string;
-  /** `pasted` is true when the change came from a paste. */
-  onChange: (newContent: string, pasted: boolean) => void;
+  /** `pasted` marks a change that came from a paste: its source when known, else true. */
+  onChange: (newContent: string, pasted: boolean | Source) => void;
   onBlur?: () => void;
   onEscape?: () => void;
   autoFocus?: boolean;
@@ -30,7 +32,7 @@ export function MarkdownEditor({
 }: MarkdownEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   // Set by a paste event; the change it causes reads and clears it.
-  const pastingRef = useRef(false);
+  const pastingRef = useRef<boolean | Source>(false);
 
   // Auto-focus on mount
   useEffect(() => {
@@ -78,7 +80,7 @@ export function MarkdownEditor({
     <div 
       ref={editorRef}
       onBlur={handleBlur}
-      onPasteCapture={() => { pastingRef.current = true; }}
+      onPasteCapture={(e) => { pastingRef.current = sourceOfPaste(e.clipboardData?.getData('text/plain') ?? '') ?? true; }}
       className="markdown-editor-wrapper"
     >
       <MDEditor

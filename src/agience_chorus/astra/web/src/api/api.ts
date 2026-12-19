@@ -3,6 +3,7 @@ import axios from 'axios';
 import { getRuntimeConfig } from '../config/runtime';
 import { crystalAudience, narrowedFor } from '../auth/narrowed';
 import { mantleTokenFor } from '../auth/mantleToken';
+import { dueForRenewal, renewPersonToken } from '../auth/personToken';
 import { rememberSessionEnd, SESSION_ENDED } from '../auth/sessionEnd';
 
 // Base URLs. Origin owns identity; Mantle owns artifacts. A single axios
@@ -121,7 +122,9 @@ api.interceptors.request.use(async config => {
   } else if (toCrystal) {
     config.baseURL = CRYSTAL_URI;
   }
-  const token = localStorage.getItem('access_token');
+  let token = localStorage.getItem('access_token');
+  // The person's own token, renewed in their Origin session shortly before it expires.
+  if (token && dueForRenewal(token)) token = (await renewPersonToken(ORIGIN_URI)) ?? token;
   if (token && config.headers) {
     // The person's own token goes to Origin's own routes alone. Crystal and the personas get a
     // delegation narrowed to the persona called, or to Crystal (review 11, H3); Mantle gets the
@@ -174,13 +177,14 @@ function refuseHtml<T extends JsonResponse>(response: T): T {
   return response;
 }
 
-// On 401, clear token and redirect to login
+// On 401, renew the person's token in their Origin session and send the call again, once; when the
+// session cannot renew it, clear the token and send the person to sign in.
 api.interceptors.response.use(
   response => {
     refuseHtml(response);
     return response;
   },
-  error => {
+  async error => {
     const originalRequest = error.config;
     if (error.response?.status === 401 && !originalRequest._retry) {
       // Don't intercept 401s from auth endpoints — let the Login page handle them.
@@ -193,6 +197,7 @@ api.interceptors.response.use(
         url.startsWith('/auth/email/');
       if (!isAuthEndpoint) {
         originalRequest._retry = true;
+        if (await renewPersonToken(ORIGIN_URI)) return api(originalRequest);
         localStorage.removeItem('access_token');
         // The page (the open artifact is in its path) and the refused edit are kept for the sign-in
         // that follows (auth/sessionEnd), and the sign-in page says the session ended.

@@ -52,6 +52,54 @@ describe('the Key view', () => {
     expect(create?.params?.arguments).not.toHaveProperty('agent');
   });
 
+  it('offers the roles up to what its maker holds on every collection, and makes the key at the one chosen', async () => {
+    const { sent, deliver, doc, dom } = openView();
+    const answer = (name: string, body: unknown) => {
+      const ask = [...sent].reverse().find((m) => m.method === 'tools/call' && m.params?.name === name);
+      deliver({ jsonrpc: '2.0', id: ask!.id, result: { content: [{ type: 'text', text: JSON.stringify(body) }] } });
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const ROLES = [
+      { name: 'viewer', actions: ['read'] },
+      { name: 'editor', actions: ['create', 'read', 'update', 'delete', 'evict'] },
+      { name: 'collaborator', actions: ['create', 'read', 'update', 'delete', 'evict', 'invoke', 'add', 'share'] },
+      { name: 'admin', actions: ['create', 'read', 'update', 'delete', 'evict', 'invoke', 'add', 'share', 'admin'] },
+    ];
+    answer('list_roles', { roles: ROLES });
+    await settle();
+    const offered = () => [...(doc.getElementById('inputAccess') as HTMLSelectElement).options].map((o) => o.value);
+    expect(offered()).toEqual(['viewer', 'editor', 'collaborator', 'admin']);
+
+    // Two collections: the maker administers one and collaborates on the other, so Admin is not offered.
+    for (const id of ['col-1', 'col-2']) {
+      deliver({ jsonrpc: '2.0', method: 'ui/notifications/picker-result', params: { role: 'key-collection', artifact_id: id } });
+    }
+    answer('describe_items', { items: {
+      'col-1': { title: 'One', actions: ROLES[3].actions },
+      'col-2': { title: 'Two', actions: ROLES[2].actions } } });
+    await settle();
+    expect(offered()).toEqual(['viewer', 'editor', 'collaborator']);
+
+    (doc.getElementById('inputAccess') as HTMLSelectElement).value = 'collaborator';
+    void (dom.window as unknown as { handleGenerate: () => Promise<void> }).handleGenerate();
+    await settle();
+    const create = sent.find((m) => m.method === 'tools/call' && m.params?.name === 'create_api_key');
+    expect(create?.params?.arguments).toMatchObject({ collections: ['col-1', 'col-2'], actions: ROLES[2].actions });
+  });
+
+  it('offers no level on a collection whose actions the store did not give', async () => {
+    const { sent, deliver, doc } = openView();
+    const ask = (name: string) => [...sent].reverse().find((m) => m.method === 'tools/call' && m.params?.name === name);
+    deliver({ jsonrpc: '2.0', id: ask('list_roles')!.id, result: { content: [{ type: 'text',
+      text: JSON.stringify({ roles: [{ name: 'viewer', actions: ['read'] }] }) }] } });
+    deliver({ jsonrpc: '2.0', method: 'ui/notifications/picker-result', params: { role: 'key-collection', artifact_id: 'col-9' } });
+    deliver({ jsonrpc: '2.0', id: ask('describe_items')!.id, result: { content: [{ type: 'text',
+      text: JSON.stringify({ items: {} }) }] } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect((doc.getElementById('inputAccess') as HTMLSelectElement).options.length).toBe(0);
+    expect(doc.body.textContent).toContain('You hold no level a key can carry');
+  });
+
   it('refuses to make a key over no collection', async () => {
     const { sent, doc, dom } = openView();
     await (dom.window as unknown as { handleGenerate: () => Promise<void> }).handleGenerate();

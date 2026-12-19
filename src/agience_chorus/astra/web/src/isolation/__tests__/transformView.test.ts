@@ -193,6 +193,59 @@ describe('the workflow view', () => {
     expect(doc.getElementById('status')!.textContent).toBe('workflow_catalog did not answer in 30 s.');
   });
 
+  it('keeps saying a run waits at Origin when the card comes again and is read', async () => {
+    const { deliver, tick, answer, doc } = openView();
+    const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+    const card = () => deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { content: [{ type: 'text', text: JSON.stringify({ ...CARD, context: { ...CARD.context, runs_to: 'runs-1' } }) }] } });
+    card();
+    await tick();
+    answer('workflow_catalog', CATALOG);
+    await tick();
+    answer('describe_operators', { operators: { [OP]: { title: 'Answer from my notes' } } });
+    answer('describe_items', { items: { [NOTE]: { title: 'Smoke note' } } });
+    await settle();
+    (doc.getElementById('run') as HTMLButtonElement).click();
+    await settle();
+    answer('update_artifact', {});
+    await settle();
+    expect(doc.getElementById('status')!.textContent).toBe('Waiting for your approval at Origin…');
+    // The save changed the artifact, so the app sends the card again and the view reads it again.
+    card();
+    await tick();
+    answer('workflow_catalog', CATALOG);
+    await tick();
+    answer('describe_operators', { operators: { [OP]: { title: 'Answer from my notes' } } });
+    answer('describe_items', { items: { [NOTE]: { title: 'Smoke note' } } });
+    await settle();
+    expect(doc.getElementById('status')!.textContent).toBe('Waiting for your approval at Origin…');
+  });
+
+  it('takes back what a read said once a later read answers', async () => {
+    const { deliver, tick, sent, doc } = openView();
+    const answerNew = (name: string, result: unknown) => {
+      const req = sent.filter((m) => m.params?.name === name).slice(-1)[0]!;
+      deliver({ jsonrpc: '2.0', id: req.id, result: { content: [{ type: 'text', text: JSON.stringify(result) }] } });
+    };
+    const card = () => deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { content: [{ type: 'text', text: JSON.stringify(CARD) }] } });
+    card();
+    await tick();
+    const req = sent.find((m) => m.params?.name === 'workflow_catalog')!;
+    deliver({ jsonrpc: '2.0', id: req.id, error: { code: -32000, message: 'Mantle did not answer' } });
+    await tick();
+    expect(doc.getElementById('status')!.textContent).toBe('Mantle did not answer');
+    card();
+    await tick();
+    const again = sent.filter((m) => m.params?.name === 'workflow_catalog').slice(-1)[0]!;
+    deliver({ jsonrpc: '2.0', id: again.id, result: { content: [{ type: 'text', text: JSON.stringify(CATALOG) }] } });
+    await tick();
+    answerNew('describe_operators', { operators: { [OP]: { title: 'Answer from my notes' } } });
+    answerNew('describe_items', { items: { [NOTE]: { title: 'Smoke note' } } });
+    for (let i = 0; i < 6; i++) await tick();
+    expect(doc.getElementById('status')!.textContent).toBe('');
+  });
+
   it('says the app never sent the workflow, instead of reading for ever', async () => {
     const { doc } = openView({ soon: true });
     await new Promise((r) => setTimeout(r, 30));

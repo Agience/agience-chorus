@@ -283,6 +283,7 @@
     "creatable": true,
     "viewer": "transform",
     "open_action": "palette",
+    "primary": { "label": "Run now", "op": "run" },
     "provider": "palette",
     "resource_uri": "ui://lumen/vnd.agience.transform.html",
     "resource_server": "lumen"

@@ -298,10 +298,30 @@ export async function listGrantsAtOrigin(resourceId: string): Promise<GrantRespo
   return rows.map((g) => asGrant(g, resourceId))
 }
 
-/** The grants on an item only the core holds, as Mantle lists them: the record that decides it. */
+/** The grants on an item only the core holds, as Mantle lists them: the record that decides it.
+ *  A person who joined by an invite the caller made is named as Origin names them
+ *  (`claimedNames`); Mantle keeps no name for them. */
 export async function listGrantsAtCore(resourceId: string): Promise<GrantResponse[]> {
   const rows = await mantleGet<GrantResponse[]>(`/grants?resource_id=${encodeURIComponent(resourceId)}`)
-  return (Array.isArray(rows) ? rows : []).map((g) => ({ ...g, [FROM_ORIGIN]: true }) as GrantResponse)
+  const listed = (Array.isArray(rows) ? rows : []).map((g) => ({ ...g, [FROM_ORIGIN]: true }) as GrantResponse)
+  const unnamed = [...new Set(listed.filter((g) => g.grantee_type === 'user' && !g.name && g.grantee_id)
+    .map((g) => String(g.grantee_id)))]
+  if (!unnamed.length) return listed
+  const names = await claimedNames(unnamed)
+  return listed.map((g) => (g.grantee_type === 'user' && !g.name && names[String(g.grantee_id)]
+    ? { ...g, name: names[String(g.grantee_id)] } : g))
+}
+
+/** The names Origin gives the caller for the people among ids who claimed an invite the caller
+ *  made: display name, else verified address. None when Origin cannot be asked. */
+export async function claimedNames(ids: string[]): Promise<Record<string, string>> {
+  try {
+    const got = (await session('POST', '/invites/claimed/names', { ids: ids.slice(0, 200) })) as
+      { names?: Record<string, string> }
+    return got.names ?? {}
+  } catch {
+    return {}
+  }
 }
 
 function originGrantId(prior: GrantResponse): string {
@@ -359,6 +379,16 @@ function madeActions(made: GrantResponse, asked: string[]): string[] {
   return flags.length ? MANTLE_ACTIONS.filter((a) => m[`can_${a}`] === true) : asked
 }
 
+function sameActions(a: string[], b: string[]): boolean {
+  return [...a].sort().join() === [...b].sort().join()
+}
+
+/** The refusal of an invite Mantle would make for other actions than were asked. */
+function narrowedInvite(got: string[], asked: string[]): AuthorityRefused {
+  return new AuthorityRefused(403, `the invite would grant ${[...got].sort().join(', ') || 'nothing'}, `
+    + `not ${asked.join(', ')}: you can invite only to what you hold`)
+}
+
 /** An invite for one address, made at Mantle on the person's proof and mailed by Origin. Mantle
  *  carries only the digest of the address, which Origin gives. A mail that fails revokes the
  *  invite at Mantle, so no invite stands that its invitee was never sent. */
@@ -381,15 +411,19 @@ async function makeInviteAtMantle(resourceId: string, input: GrantInput, actions
     made = await mantlePost<GrantResponse & { claim_token?: string }>('/grants',
       { ...body, ...(input.preview ? { preview: input.preview } : {}) })
     id = String(made.id)
+    // Mantle narrows an invite to what the person holds. One it narrowed is revoked before any mail
+    // and refused, as on the proved path, so no invite goes out for less than was asked.
+    const got = madeActions(made, actions)
+    if (!sameActions(got, actions)) {
+      await revokeAtMantle(id, resourceId).catch((r) => console.warn('narrowed invite not revoked', r))
+      throw narrowedInvite(got, actions)
+    }
   } else {
     const prepared = await mantlePost<Prepared>('/grants/prepare', body)
     // An invite that would grant other actions than these (Mantle narrows it to what the person
     // holds), or names another address, is not proved.
-    const got = [...(prepared.entry.actions || [])].sort()
-    if (got.join() !== [...actions].sort().join()) {
-      throw new AuthorityRefused(403, `the invite would grant ${got.join(', ') || 'nothing'}, not `
-        + `${actions.join(', ')}: you can invite only to what you hold`)
-    }
+    const got = [...(prepared.entry.actions || [])]
+    if (!sameActions(got, actions)) throw narrowedInvite(got, actions)
     if (prepared.entry.target?.digest !== target.digest) {
       throw new AuthorityRefused(409, 'Mantle prepared an invite for another address')
     }

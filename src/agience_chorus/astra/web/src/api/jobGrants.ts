@@ -21,8 +21,10 @@ function originBase(): URL {
 export class JobGrantRefused extends Error {}
 
 /** Open one of Origin's own pages (`/job-grant`, `/key`) and resolve with the first answer
- *  `accept` takes from it. */
-export function askOrigin<T>(params: Record<string, string>, accept: (data: Record<string, unknown>) => T | undefined,
+ *  `accept` takes from it. `accept` may answer later, as a promise, when what it compares against
+ *  is still being worked out; an answer that arrives meanwhile is still taken. */
+export function askOrigin<T>(params: Record<string, string>,
+  accept: (data: Record<string, unknown>) => T | undefined | Promise<T | undefined>,
   page = '/job-grant'): Promise<T> {
   const base = originBase();
   const url = new URL(page, base);
@@ -54,8 +56,9 @@ export function askOrigin<T>(params: Record<string, string>, accept: (data: Reco
         finish(() => reject(new JobGrantRefused(why)));
         return;
       }
-      const got = accept(data);
-      if (got !== undefined) finish(() => resolve(got));
+      void Promise.resolve(accept(data)).then((got) => {
+        if (got !== undefined) finish(() => resolve(got));
+      });
     };
     window.addEventListener('message', onMessage);
     const watch = window.setInterval(() => {

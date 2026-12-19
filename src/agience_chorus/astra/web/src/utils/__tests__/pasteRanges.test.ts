@@ -29,10 +29,25 @@ describe('trackEdit', () => {
   it('keeps a second paste beside the first', () => {
     expect(trackEdit([[0, 2]], 'XYab', 'XYabPQ', true)).toEqual([[0, 2], [4, 6]]);
   });
+
+  it('records a paste copied out of an artifact with that artifact as its source', () => {
+    expect(trackEdit([], 'ab', 'abXY', { artifact: 'n-1' })).toEqual([[2, 4, { artifact: 'n-1' }]]);
+  });
+
+  it('keeps the source of a range a typed edit cuts or shifts', () => {
+    const src = { artifact: 'n-1' };
+    expect(trackEdit([[0, 6, src]], 'abcdef', 'abQdef', false)).toEqual([[0, 2, src], [3, 6, src]]);
+    expect(trackEdit([[2, 5, src]], 'abXYZ', 'QabXYZ', false)).toEqual([[3, 6, src]]);
+  });
 });
 
 describe('pastesArg', () => {
   it('names the clipboard as the source of each range', () => {
     expect(JSON.parse(pastesArg([[1, 3]]))).toEqual([[1, 3, { app: 'clipboard' }]]);
+  });
+
+  it('names the artifact a range was copied out of', () => {
+    expect(JSON.parse(pastesArg([[1, 3, { artifact: 'n-1' }], [4, 5]])))
+      .toEqual([[1, 3, { artifact: 'n-1' }], [4, 5, { app: 'clipboard' }]]);
   });
 });

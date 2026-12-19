@@ -46,7 +46,7 @@ def test_a_level_is_plain_data_each_workspace_makes():
 
 def test_the_approval_s_decider_and_time_are_stamped_from_the_update_that_sets_its_state():
     t = _type("approval")
-    assert t["context_schema"]["state"]["values"] == ["pending", "approved", "declined"]
+    assert t["context_schema"]["state"]["values"] == ["pending", "approved", "declined", "withdrawn"]
     assert t["fields"]["decided_by"] == {"on_update": {"stamp": "caller", "when": "state"}}
     assert t["fields"]["decided_at"] == {"on_update": {"stamp": "time", "when": "state"}}
     record = {f["path"]: f for f in t["ui"]["record"]["fields"]}

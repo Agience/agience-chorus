@@ -170,6 +170,9 @@ export interface ContentTypeDefinition {
   /** Action to take when artifact is opened (e.g. "palette"). Undefined = default window. */
   openAction?: string;
 
+  /** The type's first action: what leads an artifact's action bar, and the op (`api/primaryOps`) that runs it. */
+  primary?: { label: string; op: string };
+
   /** `ui://` resource URI for MCP Apps iframe viewer. When set, McpAppHost is used instead of compiled-in viewer. */
   resourceUri?: string;
 
@@ -254,6 +257,7 @@ function hydrateDefinition(raw: ResolvedContentType): ContentTypeDefinition {
     ...(raw.context_schema ? { contextSchema: raw.context_schema } : {}),
     ...(raw.setup ? { setup: raw.setup } : {}),
     ...(raw.open_action ? { openAction: raw.open_action } : {}),
+    ...(raw.primary ? { primary: raw.primary } : {}),
     ...(raw.resource_uri ? { resourceUri: raw.resource_uri } : {}),
     ...(raw.resource_server ? { resourceServer: raw.resource_server } : {}),
     viewer: viewerFactory ?? undefined,
@@ -358,6 +362,9 @@ function serverEntryToResolved(entry: {
     everyday: Boolean(ui.everyday),
     ...(str(def.audience) ? { audience: str(def.audience) } : {}),
     open_action: str(ui.open_action) ?? null,
+    primary: ui.primary && typeof ui.primary === 'object' && str((ui.primary as Record<string, unknown>).label)
+      && str((ui.primary as Record<string, unknown>).op)
+      ? { label: str((ui.primary as Record<string, unknown>).label)!, op: str((ui.primary as Record<string, unknown>).op)! } : null,
     resource_uri: str(ui.resource_uri) ?? null,
     resource_server: str(ui.resource_server) ?? null,
     container_variant: str(ui.container_variant) ?? null,

@@ -5,6 +5,7 @@ import { X, FolderOpen, Info, Pencil, Tag, Calendar, Folder, Layers, History, Sh
 import { useShare } from '@/context/share/useShare';
 import { allows } from '@/utils/artifact-permissions';
 import { HistoryPanel } from './HistoryPanel';
+import { ForkNotice } from './ForkNotice';
 import { IconButton } from '@/components/ui/icon-button';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { useWorkspaces } from '@/hooks/useWorkspaces';
@@ -688,10 +689,11 @@ export default function FloatingCardWindow(props: {
 	const [rect, setRect] = useState<Rect>(() => {
 		const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
 		const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-		// Never wider than the screen: on a phone it fills the width less a margin.
+		// Never wider than the screen: on a phone it fills the width less a margin, and then the
+		// height too, so nothing behind it shows below.
 		const w = Math.min(initialRect?.w ?? 720, Math.max(420, vw - 160), vw - 16);
 		const m = vw - w < 32 ? 8 : 16;
-		const h = Math.min(initialRect?.h ?? 520, Math.max(320, vh - 200));
+		const h = vw - w < 32 ? vh - 2 * m : Math.min(initialRect?.h ?? 520, Math.max(320, vh - 200));
 		const cx = (vw - w) / 2;
 		const cy = (vh - h) / 2;
 		// Opened from another window: beside it, so the opener stays in view.
@@ -948,14 +950,15 @@ export default function FloatingCardWindow(props: {
 		>
 			{/* Header: [Title] ... [Collections] [Context] [Edit?] [Close] */}
 			<div
-				className="flex items-center justify-between px-3 py-2 border-b bg-white select-none cursor-move"
+				// The title keeps a readable width: where the buttons leave it less, they wrap below it.
+				className="flex flex-wrap items-center justify-between gap-y-1 px-3 py-2 border-b bg-white select-none cursor-move"
 				onPointerDown={onHeaderPointerDown}
 				onPointerMove={onHeaderPointerMove}
 				onPointerUp={onHeaderPointerUp}
 				onPointerCancel={onHeaderPointerUp}
 				title={dragRef.current.shiftHeld ? 'Release to snap to grid' : localTitle}
 			>
-				<div className="flex-1 min-w-0 pr-2 flex items-center gap-1">
+				<div className="flex-1 min-w-[12rem] pr-2 flex items-center gap-1" data-testid="window-title">
 					<span className="text-gray-400 flex-shrink-0" aria-hidden="true">
 						<Pencil className="w-3.5 h-3.5" />
 					</span>
@@ -1142,6 +1145,8 @@ export default function FloatingCardWindow(props: {
 					</button>
 				</div>
 			)}
+
+			{artifact && !isArchived && <ForkNotice artifact={artifact} />}
 
 			{/* Body */}
 			<div className="flex-1 overflow-hidden">

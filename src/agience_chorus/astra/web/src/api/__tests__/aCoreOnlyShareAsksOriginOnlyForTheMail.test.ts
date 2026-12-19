@@ -1,7 +1,8 @@
 /**
  * An item only the core holds is unknown to Origin's record, and its reach is the core's alone.
  * Its whole share (the preview, who has access, an invite, a change and a revoke) is answered by
- * Mantle with no proof. Origin is asked only for the invite's address digest and its mail.
+ * Mantle with no proof. Origin is asked only for the names of members who joined by the caller's
+ * invites, the invite's address digest and its mail.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -27,7 +28,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('a core-only item is shared at Mantle, and Origin only mails the invite', () => {
+describe('a core-only item is shared at Mantle, and Origin only names members and mails the invite', () => {
   it('previews, lists, invites, changes and revokes with no other Origin call', async () => {
     const origin: Sent[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -69,11 +70,37 @@ describe('a core-only item is shared at Mantle, and Origin only mails the invite
     expect(del.mock.calls[0][1]).toBeUndefined() // no X-Grant-Proof
 
     expect(origin.map((s) => s.url.replace(/^.*\/auth\/me\/authority/, '')))
-      .toEqual(['/invite-target', '/invites/i-1/mail'])
+      .toEqual(['/invites/claimed/names', '/invite-target', '/invites/i-1/mail'])
+    expect(origin[0].body).toEqual({ ids: ['bob'] })
     // Origin's ledger does not hold C, so the mail names it.
     // ... with what the invite grants, so the invite page names the role.
-    expect(origin[1].body).toMatchObject({ email: 'bob@x.test', token: 'tok-1',
+    expect(origin[2].body).toMatchObject({ email: 'bob@x.test', token: 'tok-1',
                                            resource_id: 'C', actions: ['read'] })
+  })
+
+  it('an invite Mantle narrowed is revoked unmailed and refused with what it would grant', async () => {
+    const origin: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      origin.push(url.replace(/^.*\/auth\/me\/authority/, ''))
+      return new Response(JSON.stringify({ kind: 'email', digest: DIGEST, email: 'bob@x.test' }),
+                          { status: 200 })
+    }))
+    // A Collaborator asks for Admin; Mantle makes the invite for what they hold.
+    vi.spyOn(api, 'post').mockImplementation(async (url: string) => ({
+      data: url === '/grants/preview' ? PREVIEW
+        : { id: 'i-2', resource_id: 'C', grantee_type: 'invite', claim_token: 'tok-2',
+            can_create: true, can_read: true, can_update: true, can_delete: false,
+            can_evict: false, can_invoke: false, can_add: false, can_share: true,
+            can_admin: false },
+    }) as never)
+    const del = vi.spyOn(api, 'delete').mockImplementation(async () => ({ data: {} }) as never)
+
+    const shown = await previewOf('C')
+    await expect(createGrant('C', { grantee_type: 'invite', target_entity: 'bob@x.test',
+                                    can_read: true, can_admin: true, preview: shown.preview } as never))
+      .rejects.toThrow(/the invite would grant create, read, share, update, not .*admin.*: you can invite only to what you hold/)
+    expect(del.mock.calls.map((c) => c[0])).toEqual(['/grants/i-2'])
+    expect(origin).toEqual(['/invite-target'])
   })
 
   it('an item Mantle answers 404 for is previewed and listed at Origin, as before', async () => {

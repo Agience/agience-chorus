@@ -125,6 +125,10 @@
         <span class="info-value" id="keyHint" style="font-family:monospace">—</span>
       </div>
       <div class="info-row">
+        <span class="info-label">Invites</span>
+        <span class="info-value" id="keySender">—</span>
+      </div>
+      <div class="info-row">
         <span class="info-label">Expires</span>
         <span class="info-value" id="keyExpires">—</span>
       </div>
@@ -152,7 +156,7 @@
           <button type="button" class="btn-rotate" id="addCollectionBtn" onclick="pickCollection()">Add a collection…</button>
         </div>
         <div class="form-group">
-          <label for="inputAccess">Access</label>
+          <label for="inputAccess">Access <span style="font-weight:400;color:#9ca3af">— up to your own on every collection it reaches.</span></label>
           <select id="inputAccess">
             <option value="viewer">Read only</option>
             <option value="editor">Read and write</option>
@@ -235,6 +239,7 @@
       if (p.role !== 'key-collection' || !p.artifact_id) return;
       if (!picked.some((c) => c.id === p.artifact_id)) picked.push({ id: p.artifact_id, title: p.title || '' });
       renderPicked();
+      readHeld();
     }
     function renderPicked() {
       const list = document.getElementById('pickedCollections');
@@ -251,7 +256,7 @@
         remove.className = 'btn-rotate';
         remove.textContent = 'Remove';
         remove.setAttribute('aria-label', 'Remove ' + (c.title || c.id));
-        remove.onclick = () => { picked = picked.filter((x) => x.id !== c.id); renderPicked(); };
+        remove.onclick = () => { picked = picked.filter((x) => x.id !== c.id); renderPicked(); readHeld(); };
         li.append(name, remove);
         list.appendChild(li);
       }
@@ -318,6 +323,9 @@
       document.getElementById('keyAccess').textContent = actions.length ? actions.join(', ') : '—';
       document.getElementById('keyAgent').textContent = ctx.agent || (issued ? 'none: your own key' : '—');
       document.getElementById('keyHint').textContent = ctx.hint ? '…' + ctx.hint : '—';
+      document.getElementById('keySender').textContent = !ctx.hint ? '—' : ctx.sender
+        ? 'Sent as you, from your verified address'
+        : 'None: make a new Key once your email address is verified';
       document.getElementById('keyExpires').textContent =
         ctx.expires_at ? new Date(ctx.expires_at).toLocaleDateString() : '—';
 
@@ -343,6 +351,58 @@
     // gets the Key's id, hint and fields, never the token. Every key expires within 90 days.
     const KEY_MAX_DAYS = 90;
     const ACCESS = { viewer: ['read'], editor: ['create', 'read', 'update', 'delete', 'evict'] };
+
+    // The levels a key is made at are the roles Mantle names (`list_roles`), each offered only when
+    // its maker holds every one of its actions on every collection the key reaches, as the store
+    // answers them (`describe_items`): a key carries what its maker may give, no more. Until the
+    // roles are read, the two above are offered; a collection whose actions are not known offers none.
+    let roles = null;
+    let held = null;
+    function accessOf(name) {
+      const role = roles && roles.find((r) => r.name === name);
+      return role ? role.actions : ACCESS[name];
+    }
+    function renderAccess() {
+      if (!roles) return;
+      const select = document.getElementById('inputAccess');
+      const chosen = select.value;
+      select.replaceChildren();
+      for (const r of roles) {
+        if (held && !r.actions.every((a) => held.includes(a))) continue;
+        const option = document.createElement('option');
+        option.value = r.name;
+        option.textContent = r.name.charAt(0).toUpperCase() + r.name.slice(1) + ': ' + r.actions.join(', ');
+        select.appendChild(option);
+      }
+      if ([...select.options].some((o) => o.value === chosen)) select.value = chosen;
+    }
+    async function readRoles() {
+      try {
+        const res = await sendRpc('tools/call', { name: 'list_roles', arguments: {} });
+        const got = JSON.parse(res?.content?.[0]?.text || '{}').roles;
+        if (Array.isArray(got) && got.length) roles = got;
+      } catch { /* the two levels above stay */ }
+      renderAccess();
+    }
+    async function readHeld() {
+      const ids = picked.map((c) => c.id);
+      if (!ids.length) { held = null; renderAccess(); return; }
+      let items = {};
+      try {
+        const res = await sendRpc('tools/call', { name: 'describe_items', arguments: { ids } });
+        items = JSON.parse(res?.content?.[0]?.text || '{}').items || {};
+      } catch { /* nothing known: nothing offered */ }
+      if (ids.join() !== picked.map((c) => c.id).join()) return;   // the picks changed meanwhile
+      held = ids.reduce((acc, id) => {
+        const own = (items[id] && Array.isArray(items[id].actions)) ? items[id].actions : [];
+        return acc.filter((a) => own.includes(a));
+      }, ['create', 'read', 'update', 'delete', 'evict', 'invoke', 'add', 'share', 'admin']);
+      renderAccess();
+      if (!document.getElementById('inputAccess').options.length) {
+        showError('You hold no level a key can carry on every collection it reaches.');
+      }
+    }
+    readRoles();
     function expiryIn(days) {
       const d = Math.round(Number(days));
       if (!Number.isFinite(d) || d < 1 || d > KEY_MAX_DAYS) throw new Error('Expires in is 1 to ' + KEY_MAX_DAYS + ' days.');
@@ -387,8 +447,9 @@
       }
       setWorking(true);
       try {
-        await issue(artifactContext.title || 'Key', collections,
-                    ACCESS[document.getElementById('inputAccess').value] || ACCESS.viewer,
+        const actions = accessOf(document.getElementById('inputAccess').value);
+        if (!actions) throw new Error('Choose the access the key holds.');
+        await issue(artifactContext.title || 'Key', collections, actions,
                     document.getElementById('inputDays').value,
                     document.getElementById('inputAgent').value.trim());
       } catch (err) {

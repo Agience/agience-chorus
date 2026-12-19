@@ -1066,6 +1066,13 @@ async def signature_viewer_html() -> str:
     return view_path.read_text(encoding="utf-8")
 
 
+@mcp.resource("ui://seraph/vnd.agience.permission-slip.html")
+async def permission_slip_viewer_html() -> str:
+    """Serve the viewer HTML for vnd.agience.permission-slip+json."""
+    view_path = pathlib.Path(__file__).parent / "ui" / "application" / "vnd.agience.permission-slip+json" / "view.html"
+    return view_path.read_text(encoding="utf-8")
+
+
 # ---------------------------------------------------------------------------
 # Standard server interface (used by _host and standalone)
 # ---------------------------------------------------------------------------

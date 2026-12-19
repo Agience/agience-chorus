@@ -200,7 +200,7 @@ const RECIPES = [
 
 // The host sends the card once the view has started; one that never comes is said, not waited on.
 setTimeout(() => { if (artifactId || loaded || failed) return;
-  failed = true; render(); status('The app did not send this workflow to its view. Open it again.', true); }, READ_MS);
+  failed = true; render(); readStatus('The app did not send this workflow to its view. Open it again.'); }, READ_MS);
 
 function onCard(params) {
   for (const b of (params && params.content) || []) {
@@ -216,15 +216,15 @@ function onCard(params) {
 function refresh() {
   return tool('workflow_catalog', { workflow_id: artifactId, context: ctx }, READ_MS).then(namedSteps).then((c) => {
     if (!c || typeof c !== 'object') throw new Error('The workflow could not be read.');
-    catalog = c; loaded = true; failed = false; status(''); render();
-    if (c.operators_error) status(c.operators_error, true);
+    catalog = c; loaded = true; failed = false; readStatus(''); render();
+    if (c.operators_error) readStatus(c.operators_error);
     namedMenu(c).then(() => {
       if (catalog !== c) return;
       render();
       // An operator chosen before its form was read: its form now, while nothing is typed in it.
       if (findOp($('newOp').value) && !$('newArgForm').querySelector('input, textarea, select')) showNewOp({});
     }).catch(() => { /* the menu stays as Lumen could name it */ }); })
-    .catch((e) => { failed = true; render(); status(e.message, true); });
+    .catch((e) => { failed = true; render(); readStatus(e.message); });
 }
 
 const GROUPS = [['platform', 'Platform'], ['mine', 'Mine'], ['shared', 'Shared with me']];
@@ -424,6 +424,13 @@ function restoreFocus() {
 }
 
 function status(text, bad) { $('status').textContent = text || ''; $('status').className = bad ? 'err' : 'muted'; }
+// What a read of the workflow said, as an error. A later read that answers takes back only its own
+// word: a status something else wrote (a run waiting at Origin, a step added) stays.
+let readSaid = '';
+function readStatus(text) {
+  if (text) status(text, true); else if (readSaid && $('status').textContent === readSaid) status('');
+  readSaid = text || '';
+}
 
 async function save(next) {
   ctx = { ...ctx, ...next, title: $('title').value.trim() || ctx.title || 'Workflow', content_type: 'application/vnd.agience.transform+json' };

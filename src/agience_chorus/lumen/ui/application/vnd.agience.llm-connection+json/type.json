@@ -1,5 +1,6 @@
 {
   "content_type": "application/vnd.agience.llm-connection+json",
+  "secrets_used_by": "lumen",
   "version": 1,
   "inherits": [
     "application/json"

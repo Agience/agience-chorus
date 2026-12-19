@@ -14,7 +14,7 @@ import {
 import { WorkspaceContext } from './WorkspaceContext';
 import { ConfirmContext } from '@/context/dialog/ConfirmContext';
 import { createSettingUp } from '@/utils/createSettingUp';
-import { showIssued, takeIssued } from './issuedToken';
+import { handOverSealed, showIssued, takeIssued } from './issuedToken';
 import { Artifact } from './workspace.types';
 import { allows } from '@/utils/artifact-permissions';
 import { useWorkspaces } from '../workspaces/WorkspacesContext';
@@ -174,8 +174,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         // Don't send collection_ids - let server default to [user_id]
       };
       try {
-        const { record: created, issued } = takeIssued(await addArtifactToWorkspace(activeWorkspace.id, payload) as Artifact);
+        const { record: created, issued, sealed } = takeIssued(await addArtifactToWorkspace(activeWorkspace.id, payload) as Artifact);
         await showIssued(dialog, issued);
+        await handOverSealed(dialog, sealed, created);
         setArtifacts(prev => withArtifact(prev, created));
       } catch (err) {
         // Said, with the server's reason, as `createArtifact` says it (a
@@ -251,8 +252,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         // person; null when they cancel.
         const made = await createSettingUp(activeWorkspace.id, payload, dialog, activeWorkspace.name);
         if (!made) return null;
-        const { record: created, issued } = takeIssued(made as Artifact);
+        const { record: created, issued, sealed } = takeIssued(made as Artifact);
         await showIssued(dialog, issued);
+        await handOverSealed(dialog, sealed, created);
 
         // At its position, unless its "created" event already put it in the store.
         setArtifacts(prev => withArtifact(prev, created, insertIndex));
@@ -369,8 +371,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         } else {
           written = await updateWorkspaceArtifact(activeWorkspace.id, String(patchIn.id), payload);
         }
-        const { record: updated, issued } = takeIssued(written);
+        const { record: updated, issued, sealed } = takeIssued(written);
         await showIssued(dialog, issued);
+        await handOverSealed(dialog, sealed, updated);
         const confirmed = (prev: Artifact[]) =>
           prev.map(c => (String(c.id) === String(patchIn.id)
             ? { ...c, ...updated } as Artifact

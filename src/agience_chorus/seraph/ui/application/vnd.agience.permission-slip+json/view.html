@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Permission slip</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 14px; color: #1e293b; background: #fff; line-height: 1.5; }
+  .container { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .header { display: flex; align-items: center; gap: 8px; }
+  .icon { flex-shrink: 0; color: #0f766e; }
+  .title { font-size: 14px; font-weight: 500; color: #111827; flex: 1; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; }
+  .signed { background: #ccfbf1; color: #115e59; }
+  .unsigned { background: #fef3c7; color: #92400e; }
+  .grid { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  .grid-label { color: #6b7280; }
+  .grid-value { color: #111827; overflow-wrap: anywhere; }
+  button { padding: 7px 12px; border-radius: 6px; border: 1px solid #0f766e; background: #0f766e; color: #fff; cursor: pointer; font-size: 13px; align-self: flex-start; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .error { color: #b91c1c; font-size: 13px; }
+  .note { color: #4b5563; font-size: 12px; }
+  .empty { font-size: 13px; color: #9ca3af; font-style: italic; padding: 24px 0; text-align: center; }
+</style>
+</head>
+<body>
+<div class="container" id="app">
+  <div class="empty">Loading…</div>
+</div>
+<script>
+let _nextId = 1;
+const _pending = {};
+function sendRpc(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = _nextId++;
+    _pending[id] = { resolve, reject };
+    window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+  });
+}
+function sendNotification(method, params) {
+  window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
+}
+window.addEventListener('message', (e) => {
+  if (!e.data || e.data.jsonrpc !== '2.0') return;
+  if (typeof e.data.id === 'number' && _pending[e.data.id]) {
+    const { resolve, reject } = _pending[e.data.id];
+    delete _pending[e.data.id];
+    if (e.data.error) reject(new Error(e.data.error.message));
+    else resolve(e.data.result);
+  }
+  if (e.data.method === 'ui/notifications/tool-result') handleToolResult(e.data.params);
+});
+
+let _slip = null;
+let _raw = '';
+let _error = '';
+let _busy = false;
+sendRpc('ui/initialize', {}).then(() => { sendNotification('ui/notifications/initialized', {}); });
+
+function handleToolResult(params) {
+  try {
+    const data = JSON.parse(params?.content?.[0]?.text);
+    if (!data?.artifact_id) return;
+    _raw = String(data.content ?? '');
+    try { _slip = JSON.parse(_raw || '{}'); } catch { _slip = {}; }
+    if (!_slip || typeof _slip !== 'object' || Array.isArray(_slip)) _slip = {};
+    render();
+  } catch {}
+}
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]); }
+function words(v) { return Array.isArray(v) ? v.join(', ') : (v ?? ''); }
+
+async function approve() {
+  _busy = true; _error = ''; render();
+  try {
+    const res = await sendRpc('tools/call', { name: 'sign_slip', arguments: {} });
+    const data = JSON.parse(res?.content?.[0]?.text || '{}');
+    if (data.slip) _slip = data.slip;
+  } catch (e) {
+    _error = e.message || String(e);
+  }
+  _busy = false; render();
+}
+
+function render() {
+  const app = document.getElementById('app');
+  if (!_slip) return;
+  if (!_slip.grantor && !_slip.grantee) {
+    // Not a slip this view can read: its text is shown as it is, and there is nothing to approve.
+    app.innerHTML = `<p class="error">This slip cannot be read.</p><pre class="note"></pre>`;
+    app.querySelector('pre').textContent = _raw;
+    return;
+  }
+  const signed = Boolean(_slip.sig);
+  const rows = [
+    ['From', _slip.grantor],
+    ['To', words(_slip.grantee)],
+    ['May', words(_slip.actions)],
+    ['On', words(_slip.on)],
+    ['Until', _slip.until],
+    ['Times', _slip.uses],
+  ];
+  app.innerHTML = `
+    <div class="header">
+      <svg class="icon" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </svg>
+      <span class="title">Permission slip</span>
+      <span class="badge ${signed ? 'signed' : 'unsigned'}">${signed ? 'Signed' : 'Not signed'}</span>
+    </div>
+    <div class="grid">
+      ${rows.map(([l, v]) => v ? `<span class="grid-label">${esc(l)}</span><span class="grid-value">${esc(v)}</span>` : '').join('')}
+    </div>
+    ${signed ? '<p class="note">Signed with the person\'s passkey. Anyone can check it against the keys Origin publishes.</p>'
+             : `<button id="approve" ${_busy ? 'disabled' : ''}>Approve</button>
+                <p class="note">You sign it with your passkey at Origin.</p>`}
+    ${_error ? `<p class="error">${esc(_error)}</p>` : ''}
+  `;
+  const btn = document.getElementById('approve');
+  if (btn) btn.addEventListener('click', approve);
+}
+</script>
+</body>
+</html>

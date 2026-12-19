@@ -17,6 +17,8 @@ describe('a session that ends keeps the page and the edit', () => {
 
   beforeEach(() => {
     href = '';
+    // The person's Origin session has ended too, so the token is not renewed (auth/personToken).
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 401, json: async () => ({}) })));
     Object.defineProperty(window, 'location', {
       configurable: true,
       value: {
@@ -28,6 +30,7 @@ describe('a session that ends keeps the page and the edit', () => {
 
   afterEach(() => {
     api.defaults.adapter = adapter;
+    vi.unstubAllGlobals();
     Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
     localStorage.clear();
     sessionStorage.clear();

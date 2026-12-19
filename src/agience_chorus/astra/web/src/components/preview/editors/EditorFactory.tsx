@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
 import { MarkdownEditor } from './MarkdownEditor';
+import type { Source } from '@/utils/pasteRanges';
 
 interface EditorFactoryProps {
   content: string;
   mime?: string;
   filename?: string;
-  onChange: (newContent: string, pasted: boolean) => void;
+  onChange: (newContent: string, pasted: boolean | Source) => void;
   onBlur?: () => void;
   onEscape?: () => void;
   autoFocus?: boolean;

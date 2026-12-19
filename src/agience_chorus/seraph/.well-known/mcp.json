@@ -62,7 +62,8 @@
   "resources": [],
   "prompts": [],
   "artifact_types": [
-    "application/vnd.agience.signature+json"
+    "application/vnd.agience.signature+json",
+    "application/vnd.agience.permission-slip+json"
   ],
   "config": {
     "env": {

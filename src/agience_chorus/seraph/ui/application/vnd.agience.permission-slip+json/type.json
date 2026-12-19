@@ -1,0 +1,29 @@
+{
+  "content_type": "application/vnd.agience.permission-slip+json",
+  "version": "1.0",
+  "description": "A permission slip: a person says what someone may do, on what, until when and how often, signed with the person's own passkey.",
+  "context_schema": {
+    "title": "string — what the slip is for"
+  },
+  "ui": {
+    "label": "Permission slip",
+    "icon": "shield",
+    "color": "#0f766e",
+    "badge_class": "bg-teal-100 text-teal-800",
+    "tile_class": "ring-1 ring-teal-200/70",
+    "modes": [
+      "floating",
+      "preview"
+    ],
+    "states": [
+      "view"
+    ],
+    "default_mode": "floating",
+    "default_state": "view",
+    "is_container": false,
+    "creatable": false,
+    "description": "What someone may do, signed by the person who allows it.",
+    "resource_uri": "ui://seraph/vnd.agience.permission-slip.html",
+    "resource_server": "seraph"
+  }
+}

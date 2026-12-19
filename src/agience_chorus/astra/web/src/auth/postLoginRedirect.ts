@@ -5,8 +5,10 @@
  * an unauthenticated user landed there), the user came here to accept an
  * invite --- send them back to the claim page, which asks them to accept it.
  *
- * If a service provider was waiting on the sign-in page (`/login?redirect_uri=…&state=…`) when
- * the person left for Origin's sign-in, back to that page, which hands the new sign-in to it.
+ * If the person was sent to sign in from a page of the app (a link to an artifact opened signed
+ * out, `LoginProtected`) or a service provider was waiting on the sign-in page
+ * (`/login?redirect_uri=…&state=…`), back to that page, its query and fragment kept. Only a path
+ * on the app's own address is kept.
  *
  * If a session ended (auth/sessionEnd), back to the page it ended on.
  *
@@ -15,19 +17,26 @@
 import { popReturnPath } from './sessionEnd';
 
 const PENDING_INVITE_KEY = 'pending_invite_token';
-const PENDING_SP_LOGIN_KEY = 'pending_sp_login';
+const RETURN_PATH_KEY = 'pending_return_path';
 
-/** Remember the sign-in page a waiting service provider sent the person to (`/login?...`). */
-export function rememberSpLogin(path: string): void {
-  if (!path.startsWith('/login?')) return;
-  try { sessionStorage.setItem(PENDING_SP_LOGIN_KEY, path); } catch { /* storage unavailable */ }
+/** A path on the app's own address: one slash, then not a second slash or a backslash. */
+function ownPath(path: string | null): path is string {
+  return !!path && path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/\\');
 }
 
-function popSpLogin(): string | null {
+/** Remember the page to land on once the person is signed in; a path off the app's own address
+ *  is refused. */
+export function rememberReturnPath(path: string): void {
+  if (!ownPath(path)) return;
+  try { sessionStorage.setItem(RETURN_PATH_KEY, path); } catch { /* storage unavailable */ }
+}
+
+/** The page kept for after sign-in (`rememberReturnPath`), taken once; null when none is. */
+export function popKeptPath(): string | null {
   try {
-    const path = sessionStorage.getItem(PENDING_SP_LOGIN_KEY);
-    sessionStorage.removeItem(PENDING_SP_LOGIN_KEY);
-    return path && path.startsWith('/login?') ? path : null;
+    const path = sessionStorage.getItem(RETURN_PATH_KEY);
+    sessionStorage.removeItem(RETURN_PATH_KEY);
+    return ownPath(path) ? path : null;
   } catch {
     return null;
   }
@@ -47,8 +56,8 @@ export function popPendingInviteTarget(): string | null {
 
 /**
  * Redirect target for a newly-authenticated user.
- * Falls back to ``/`` (home) when no invite or service provider is waiting.
+ * Falls back to ``/`` (home) when no invite or page is waiting.
  */
 export function postLoginRedirectTarget(): string {
-  return popPendingInviteTarget() ?? popSpLogin() ?? popReturnPath() ?? '/';
+  return popPendingInviteTarget() ?? popKeptPath() ?? popReturnPath() ?? '/';
 }

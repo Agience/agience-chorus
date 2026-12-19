@@ -4,7 +4,7 @@
   "inherits": [
     "application/json"
   ],
-  "description": "Approval — the decision on the artifact it is the part of: pending until someone who holds update on its home approves or declines it. Mantle stamps who decided and when from the update that set the state; neither can be written by hand.",
+  "description": "Approval — the decision on the artifact it is the part of: pending until someone who holds update on its home approves, declines or withdraws it. Each decision is a version signed by the person who made it. Mantle stamps who decided and when from the update that set the state; neither can be written by hand.",
   "ui": {
     "label": "Approval",
     "icon": "badge-check",
@@ -41,7 +41,8 @@
           "options": [
             "pending",
             "approved",
-            "declined"
+            "declined",
+            "withdrawn"
           ]
         },
         {
@@ -77,7 +78,8 @@
       "values": [
         "pending",
         "approved",
-        "declined"
+        "declined",
+        "withdrawn"
       ],
       "default": "pending",
       "mutable": true

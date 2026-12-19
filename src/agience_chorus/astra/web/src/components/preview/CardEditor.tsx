@@ -23,6 +23,9 @@ import TransformCardSummary from '@/components/palette/OrderCardSummary';
 import { formatDay } from '@/utils/dates';
 import { without } from '@/display-state/lists';
 import { pastesArg, trackEdit, type Range } from '@/utils/pasteRanges';
+import { watchCopies } from '@/utils/copySource';
+
+watchCopies();
 import { exportDocument } from '@/api/authorship';
 import type { ArtifactVersion } from '@/context/workspace/WorkspaceContext';
 // Type color accents apply to grid artifacts; the preview header stays neutral.
@@ -399,7 +402,7 @@ export function CardEditor({ artifactId, onClose }: CardEditorProps) {
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto px-4 py-4">
+        <div className="flex-1 overflow-y-auto px-4 py-4" data-artifact-id={String(artifact?.id ?? '')}>
           {isEditingContent && isMarkdownContent ? (
             <div className="relative" data-color-mode="light">
               <EditorFactory
