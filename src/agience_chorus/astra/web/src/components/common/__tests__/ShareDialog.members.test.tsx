@@ -5,6 +5,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // 2026-10-23, a tester: Share → invite said "Invite sent" and no mail came; the owner found no
 // members, pending invites, revoke or resend.
 const postMock = vi.fn();
+// A share goes to a person record: a new address makes one, and the share to it is the invite.
+vi.mock('@/api/people', async () => {
+  const c = await import('@/api/collections');
+  return {
+    findPeople: async () => [],
+    personFromEmail: async (e: string) => ({ id: `p-${e}`, name: e }),
+    shareToPerson: async (rid: string, p: { name: string }, input: Record<string, unknown>) =>
+      [await c.createGrant(rid, { ...input, grantee_type: 'invite', target_entity: p.name, target_entity_type: 'email' })],
+  };
+});
 vi.mock('@/api/api', () => ({ post: (...a: unknown[]) => postMock(...a) }));
 const listGrantsMock = vi.fn();
 const deleteGrantMock = vi.fn();
@@ -149,7 +159,7 @@ describe('ShareDialog — who has access, and whether an invite went', () => {
     createGrantMock.mockResolvedValue({ id: 'g-new', grantee_type: 'invite',
                                         target_entity: 'cy@example.invalid' });
     renderDialog();
-    fireEvent.change(screen.getByPlaceholderText('name@example.com'), { target: { value: 'cy@example.invalid' } });
+    fireEvent.change(screen.getByPlaceholderText('Name or email'), { target: { value: 'cy@example.invalid' } });
     await waitFor(() => expect(screen.getByText('Send invite').closest('button')?.disabled).toBe(false));
     fireEvent.click(screen.getByText('Send invite'));
     await pressConfirm('Confirm and send');

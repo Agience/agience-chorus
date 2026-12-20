@@ -1,6 +1,7 @@
 /**
  * Share on the phone: a sheet over the artifact, one column, every target 44 px or more. Who has the artifact,
- * each share a grant the person can revoke, and Add a person, whose invite Origin describes before it is sent. It
+ * each share a grant the person can revoke, and Add a person: the people in your records whose name holds what
+ * you type, or a new address, which Origin describes before anything is sent. It
  * draws `useShareState`, the same state the desktop dialog draws, so the two do the same thing.
  */
 import { describeItem } from '@/api/authority';
@@ -12,7 +13,7 @@ const TARGET = 'min-h-[44px] rounded-xl px-4 text-[15px] font-semibold disabled:
 
 export default function ShareSheet({ artifactId, onClose }: { artifactId: string; onClose: () => void }) {
   const {
-    item, workspaceName, email, setEmail, roles, role, setRole, sending, inviteError, sentTo, pendingTo, preview,
+    people, pickPerson, item, workspaceName, email, setEmail, roles, role, setRole, sending, inviteError, sentTo, pendingTo, preview,
     grants, busy, user, reader, handleRevoke, handleInvite, handleConfirm, cancelPending, mayNotShare, members, declined,
   } = useShareState(true, artifactId);
   const title = workspaceName || 'this artifact';
@@ -63,16 +64,28 @@ export default function ShareSheet({ artifactId, onClose }: { artifactId: string
           <p style={{ color: PHONE.muted }}>You can open this but not share it. Ask someone who manages it.</p>
         ) : (
           <div className="flex flex-col gap-2.5">
-            <input type="email" inputMode="email" autoComplete="email" aria-label="Email address" placeholder="name@example.com"
+            <input type="text" inputMode="email" autoComplete="off" aria-label="Name or email" placeholder="Name or email"
                    value={email} onChange={(e) => setEmail(e.target.value)} disabled={!!pendingTo}
                    className="min-h-[44px] w-full rounded-xl border px-3 text-[16px]" style={{ borderColor: PHONE.line }} />
+            {people.length > 0 && (
+              <ul aria-label="People" className="divide-y rounded-xl border" style={{ borderColor: PHONE.line }}>
+                {people.map((p) => (
+                  <li key={p.id}>
+                    <button type="button" data-testid="phone-share-person" onClick={() => pickPerson(p)}
+                            disabled={!role} className="min-h-[44px] w-full px-3 text-left text-[16px]">
+                      {p.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} disabled={!roles.length || !!pendingTo}
                     className="min-h-[44px] w-full rounded-xl border bg-white px-3 text-[16px]" style={{ borderColor: PHONE.line }}>
               {roles.map((r) => <option key={r.name} value={r.name}>{shownRole(r.name)}</option>)}
             </select>
             {inviteError && <p role="alert" className="text-[14px] text-red-700">{inviteError}</p>}
             {!pendingTo ? (
-              <button type="button" onClick={handleInvite} disabled={sending || !email.trim() || !role} className={TARGET}
+              <button type="button" onClick={handleInvite} disabled={sending || !email.includes('@') || !role} className={TARGET}
                       style={{ background: PHONE.ink, color: '#fff' }}>
                 Invite
               </button>

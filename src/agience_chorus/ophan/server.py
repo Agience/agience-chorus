@@ -177,7 +177,7 @@ async def _origin_headers() -> dict[str, str]:
     return _auth.headers(audience="origin")
 
 
-async def _obtain_system_delegation(client: httpx.AsyncClient, purpose: str = "platform-mail") -> str:
+async def _obtain_system_delegation(client: httpx.AsyncClient, purpose: str) -> str:
     """Exchange Ophan's platform identity for a delegation as the platform system
     principal (Origin gates the purpose→subject; Ophan cannot pick the subject)."""
     resp = await client.post(

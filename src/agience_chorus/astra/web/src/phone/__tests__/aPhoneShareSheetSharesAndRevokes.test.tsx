@@ -9,6 +9,16 @@ const { ROLES, grants, createGrant, deleteGrant } = vi.hoisted(() => ({
   createGrant: vi.fn(),
   deleteGrant: vi.fn(),
 }));
+// A share goes to a person record: a new address makes one, and the share to it is the invite.
+vi.mock('@/api/people', async () => {
+  const c = await import('@/api/collections');
+  return {
+    findPeople: async () => [],
+    personFromEmail: async (e: string) => ({ id: `p-${e}`, name: e }),
+    shareToPerson: async (rid: string, p: { name: string }, input: Record<string, unknown>) =>
+      [await c.createGrant(rid, { ...input, grantee_type: 'invite', target_entity: p.name, target_entity_type: 'email' })],
+  };
+});
 vi.mock('@/api/collections', async (orig) => ({
   ...(await orig<typeof import('@/api/collections')>()),
   listRoles: async () => ROLES,
@@ -53,7 +63,7 @@ describe('the phone Share sheet', () => {
   it('adds a person by email once Origin says what it holds', async () => {
     render(<ShareSheet artifactId="a-1" onClose={() => {}} />);
     await screen.findByText('Ann');
-    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'Bob@Example.com' } });
+    fireEvent.change(screen.getByLabelText('Name or email'), { target: { value: 'Bob@Example.com' } });
     await waitFor(() => expect((screen.getByRole('button', { name: 'Invite' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
     await screen.findByTestId('phone-share-confirm');

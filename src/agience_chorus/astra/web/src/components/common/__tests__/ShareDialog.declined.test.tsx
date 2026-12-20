@@ -4,6 +4,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // FR-004: an invite's target can decline it in the app. Origin retires it with no claim, and its
 // sender's share dialog says so instead of the invite vanishing.
+// A share goes to a person record: a new address makes one, and the share to it is the invite.
+vi.mock('@/api/people', async () => {
+  const c = await import('@/api/collections');
+  return {
+    findPeople: async () => [],
+    personFromEmail: async (e: string) => ({ id: `p-${e}`, name: e }),
+    shareToPerson: async (rid: string, p: { name: string }, input: Record<string, unknown>) =>
+      [await c.createGrant(rid, { ...input, grantee_type: 'invite', target_entity: p.name, target_entity_type: 'email' })],
+  };
+});
 vi.mock('@/api/api', () => ({ post: vi.fn() }));
 const listGrantsMock = vi.fn();
 const { ROLES } = vi.hoisted(() => ({ ROLES: [

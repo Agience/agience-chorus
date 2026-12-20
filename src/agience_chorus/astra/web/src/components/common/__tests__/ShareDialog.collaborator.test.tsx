@@ -11,6 +11,16 @@ const { ROLES } = vi.hoisted(() => ({ ROLES: [
   { name: 'viewer', actions: ['read'] },
   { name: 'collaborator', actions: ['create', 'read', 'update', 'share'] },
 ] }));
+// A share goes to a person record: a new address makes one, and the share to it is the invite.
+vi.mock('@/api/people', async () => {
+  const c = await import('@/api/collections');
+  return {
+    findPeople: async () => [],
+    personFromEmail: async (e: string) => ({ id: `p-${e}`, name: e }),
+    shareToPerson: async (rid: string, p: { name: string }, input: Record<string, unknown>) =>
+      [await c.createGrant(rid, { ...input, grantee_type: 'invite', target_entity: p.name, target_entity_type: 'email' })],
+  };
+});
 vi.mock('@/api/collections', async (orig) => ({
   ...(await orig<typeof import('@/api/collections')>()),
   listRoles: async () => ROLES,
@@ -52,7 +62,7 @@ function renderShare() {
   );
 }
 
-const input = () => screen.getByPlaceholderText('name@example.com') as HTMLInputElement;
+const input = () => screen.getByPlaceholderText('Name or email') as HTMLInputElement;
 
 describe('ShareDialog reads the right to invite from the person\'s own Share', () => {
   beforeEach(() => { listGrantsCalls = 0; });

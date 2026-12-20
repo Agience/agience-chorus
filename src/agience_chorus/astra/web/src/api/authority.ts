@@ -20,7 +20,6 @@
 import { getRuntimeConfig } from '../config/runtime'
 import { del as mantleDel, get as mantleGet, patch as mantlePatch, post as mantlePost } from './api'
 import type { GrantResponse } from './types/grant'
-import { recordInvite } from './inviteArtifacts'
 
 /** CRUDEASIO, in the ledger's order. */
 export const ACTIONS = ['create', 'read', 'update', 'delete', 'evict', 'invoke', 'add', 'share',
@@ -102,6 +101,10 @@ export interface GrantInput extends Flags {
   /** The digest of Origin's preview the owner confirmed (review 15); Origin refuses a make that
    *  names none, or one that no longer matches what it holds. */
   preview?: string
+  /** A share to a person (Pharos architecture 59): the person record, and the sharer's own same-as
+   *  link the grantee or the invited address is joined through. */
+  via_person?: string
+  via_link?: string
 }
 
 /** What Origin holds about an item, shown to the owner before an invite or grant is made on it
@@ -348,6 +351,11 @@ async function proofFor(entry: LedgerGrant, preview?: string): Promise<string> {
   return got.proof
 }
 
+/** The person a share is made to and the join it comes through, when it is one. */
+function viaOf(input: GrantInput): Record<string, string> {
+  return input.via_person && input.via_link ? { via_person: input.via_person, via_link: input.via_link } : {}
+}
+
 /** A direct grant to a person (an allow or a deny) or to an artifact, made at Mantle on the
  *  person's proof: Mantle prepares the entry, Origin proves it in the person's session, and
  *  Mantle writes it with the authority's co-signature. The row's id names the ledger's grant, as
@@ -359,6 +367,7 @@ async function makeGrantAtMantle(resourceId: string, input: GrantInput, actions:
     grantee_id: String(input.grantee_id),
     ...Object.fromEntries(MANTLE_ACTIONS.map((a) => [`can_${a}`, actions.includes(a)])),
     effect: input.effect ?? 'allow', expires_at: input.expires_at ?? null,
+    ...viaOf(input),
   }
   if (await knownCoreHeld(resourceId)) {
     const made = await mantlePost<GrantResponse>('/grants',
@@ -401,6 +410,7 @@ async function makeInviteAtMantle(resourceId: string, input: GrantInput, actions
     target_digest: target.digest,
     ...Object.fromEntries(MANTLE_ACTIONS.map((a) => [`can_${a}`, actions.includes(a)])),
     max_claims: 1, expires_at: input.expires_at ?? null,
+    ...viaOf(input),
   }
   let made: GrantResponse & { claim_token?: string }
   let id: string
@@ -456,9 +466,6 @@ async function makeInviteAtMantle(resourceId: string, input: GrantInput, actions
   const invite_echo: InviteEcho = { resource_id: mailed.resource_id ?? resourceId,
                                     resource_name: mailed.resource_name ?? input.resource_name ?? '',
                                     email: mailed.email ?? target.email }
-  // The invite as an artifact its invitee reads in their Inbox (FR-004). The invite is made and
-  // mailed either way; a record that fails is logged, never shown as a failed share.
-  void recordInvite(id).catch((e) => console.warn('invite record not made', e))
   return { ...g, target_entity: target.email, max_claims: 1, invite_echo } as GrantResponse
 }
 

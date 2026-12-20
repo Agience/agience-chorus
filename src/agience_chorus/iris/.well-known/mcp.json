@@ -15,6 +15,22 @@
       "description": "Send an email via an Authorizer artifact (Gmail API)"
     },
     {
+      "name": "connect_begin",
+      "description": "Start connecting a channel the caller already gets as a source: the consent page of the platform's client for a provider"
+    },
+    {
+      "name": "connect_finish",
+      "description": "Finish connecting a source: exchange the consent's code and write the caller's credential, its authorizer and a source of each kind"
+    },
+    {
+      "name": "disconnect",
+      "description": "Disconnect a connected account from any source it reads: revoke its token at the provider, delete its credential, authorizer, sources and their timers, and with remove_items what they brought in"
+    },
+    {
+      "name": "read_source",
+      "description": "Read a source, a channel the caller already gets, writing each new item into its collection as a message artifact with a link back to it"
+    },
+    {
       "name": "notify_inbound",
       "description": "Notify the operator about an inbound lead/artifact (contact form, newsletter subscribe, webhook, etc.)"
     },
@@ -24,7 +40,7 @@
     },
     {
       "name": "link_channel",
-      "description": "Link your account on a channel (Slack) to Agience, so the assistant answers you there from what you can read. Give the code the assistant sent you on the channel, and the id and sealed token of the Key you created for it, sealed to iris (Key: agent the channel's assistant, sealed_to iris): only iris opens it."
+      "description": "Link your account on a channel (Slack or Telegram) to Agience, so the assistant answers you there from what you can read. Give the code the assistant sent you on the channel, and the id and sealed token of the Key you created for it, sealed to iris (Key: agent the channel's assistant, sealed_to iris): only iris opens it."
     },
     {
       "name": "send_message",
@@ -90,6 +106,9 @@
       },
       "IRIS_AUTHORIZER_WORKSPACE_ID": {
         "description": "Authorizer workspace id"
+      },
+      "IRIS_PERSONAL_STORE": {
+        "description": "Set (1) where the Mantle Iris writes to is the person's own store: only there are accounts connected and sources read"
       },
       "IRIS_NOTIFY_EMAIL": {
         "description": "Operator address for inbound notifications"

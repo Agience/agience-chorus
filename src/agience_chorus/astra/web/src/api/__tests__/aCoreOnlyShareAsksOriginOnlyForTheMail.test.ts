@@ -10,7 +10,6 @@ import api from '../api'
 import { forgetWhereHeld, previewOf } from '../authority'
 import { createGrant, deleteGrant, listGrants, updateGrant } from '../collections'
 
-vi.mock('../inviteArtifacts', () => ({ recordInvite: vi.fn(async () => 'a1') }))
 
 const DIGEST = 'a'.repeat(64)
 const PREVIEW = { resource_id: 'C', parents: [], grantees: [], preview: 'p-core',

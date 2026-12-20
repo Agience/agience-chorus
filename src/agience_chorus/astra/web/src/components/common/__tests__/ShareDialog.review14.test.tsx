@@ -11,6 +11,16 @@ const { ROLES } = vi.hoisted(() => ({ ROLES: [
   { name: 'viewer', actions: ['read'] }, { name: 'contributor', actions: ['create', 'read'] },
   { name: 'admin', actions: ['create', 'read', 'update', 'delete', 'evict', 'invoke', 'add', 'share', 'admin'] },
 ] }));
+// A share goes to a person record: a new address makes one, and the share to it is the invite.
+vi.mock('@/api/people', async () => {
+  const c = await import('@/api/collections');
+  return {
+    findPeople: async () => [],
+    personFromEmail: async (e: string) => ({ id: `p-${e}`, name: e }),
+    shareToPerson: async (rid: string, p: { name: string }, input: Record<string, unknown>) =>
+      [await c.createGrant(rid, { ...input, grantee_type: 'invite', target_entity: p.name, target_entity_type: 'email' })],
+  };
+});
 vi.mock('@/api/collections', async (orig) => ({
   ...(await orig<typeof import('@/api/collections')>()),
   listRoles: async () => ROLES,
@@ -45,7 +55,7 @@ function renderFor(resourceId: string, page = '/ws-route') {
 }
 
 function ask(to: string) {
-  fireEvent.change(screen.getByPlaceholderText('name@example.com'), { target: { value: to } });
+  fireEvent.change(screen.getByPlaceholderText('Name or email'), { target: { value: to } });
   fireEvent.click(screen.getByText('Send invite'));
 }
 

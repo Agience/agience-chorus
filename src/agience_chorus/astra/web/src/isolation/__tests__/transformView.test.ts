@@ -182,6 +182,22 @@ describe('the workflow view', () => {
     await tick();
     expect(hidden(doc, 'flowCard')).toBe(false);
     expect(doc.getElementById('status')!.textContent).toBe('Mantle did not answer');
+    // An unread catalog takes no one's access away: the step keeps its name, and only the reason shows.
+    const steps = doc.getElementById('steps')!.textContent!;
+    expect(steps).toContain('Answer');
+    expect(steps).not.toContain('no longer invoke');
+  });
+
+  it("says a step's operator can no longer be invoked once the catalog answers without it", async () => {
+    const { deliver, tick, answer, doc } = openView();
+    deliver({ jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: { content: [{ type: 'text', text: JSON.stringify(CARD) }] } });
+    await tick();
+    answer('workflow_catalog', { operators: [], steps: [{ operator_id: OP, operator: '', links: {} }], inbox_id: '' });
+    await tick();
+    answer('describe_operators', { operators: {} });
+    await tick(); await tick();
+    expect(doc.getElementById('steps')!.textContent).toContain('an operator you can no longer invoke');
   });
 
   it('says the catalog did not answer, instead of reading for ever', async () => {
@@ -191,6 +207,7 @@ describe('the workflow view', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(hidden(doc, 'reading')).toBe(true);
     expect(doc.getElementById('status')!.textContent).toBe('workflow_catalog did not answer in 30 s.');
+    expect(doc.getElementById('steps')!.textContent).not.toContain('no longer invoke');
   });
 
   it('keeps saying a run waits at Origin when the card comes again and is read', async () => {

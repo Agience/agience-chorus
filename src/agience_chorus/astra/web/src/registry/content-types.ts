@@ -13,6 +13,7 @@ import type { ComponentType } from 'react';
 import type { ArtifactVersion } from '@/context/workspace/WorkspaceContext';
 import { contentTypeDefinitions, CONTENT_TYPE_FALLBACK } from 'virtual:content-types';
 import type {
+  ConnectSpec,
   ResolvedContentType,
   ResolvedFrontendImplementation,
   RecordConfig,
@@ -23,7 +24,7 @@ import type { Artifact } from '@/context/workspace/workspace.types';
 import { resolveIcon } from './icon-map';
 import { resolveViewer } from './viewer-map';
 import { deriveTypeLabel } from './type-label';
-import { keyedNotIn, sortedBy } from '@/display-state/lists';
+import { keyedIn, keyedNotIn, sortedBy } from '@/display-state/lists';
 import { VIEWER_KEY as IMAGE_VIEWER } from '@/content-types/image/_wildcard';
 import { VIEWER_KEY as AUDIO_VIEWER } from '@/content-types/audio/_wildcard';
 import { VIEWER_KEY as VIDEO_VIEWER } from '@/content-types/video/_wildcard';
@@ -185,6 +186,10 @@ export interface ContentTypeDefinition {
   /** Whether the type is one a person makes most (`ui.everyday`): the create list offers it first. */
   everyday?: boolean;
 
+  /** What of this type a person may connect (`ui.connect`): its kinds, each with the provider
+   *  whose consent it needs and the scopes it reads. */
+  connect?: ConnectSpec;
+
   /** Who the type's artifacts are for (`audience`): `platform` when the platform holds them, not a person. */
   audience?: string;
 
@@ -264,6 +269,7 @@ function hydrateDefinition(raw: ResolvedContentType): ContentTypeDefinition {
     ...(raw.viewer ? { viewerKey: raw.viewer } : {}),
     creatable: raw.creatable,
     ...(raw.everyday ? { everyday: true } : {}),
+    ...(raw.connect ? { connect: raw.connect } : {}),
     ...(raw.audience ? { audience: raw.audience } : {}),
     extensions: raw.extensions,
     notFor: raw.not_for ?? [],
@@ -360,6 +366,7 @@ function serverEntryToResolved(entry: {
     is_container: Boolean(ui.is_container),
     creatable: Boolean(ui.creatable),
     everyday: Boolean(ui.everyday),
+    connect: ui.connect && typeof ui.connect === 'object' ? (ui.connect as ConnectSpec) : null,
     ...(str(def.audience) ? { audience: str(def.audience) } : {}),
     open_action: str(ui.open_action) ?? null,
     primary: ui.primary && typeof ui.primary === 'object' && str((ui.primary as Record<string, unknown>).label)
@@ -486,4 +493,9 @@ export function getSearchableTypes(): ContentTypeDefinition[] {
 /** All types that users can create (creatable === true). */
 export function getCreatableTypes(): ContentTypeDefinition[] {
   return CONTENT_TYPES.filter((t) => t.creatable);
+}
+
+/** The types a person may connect (`ui.connect`), such as a source of their mail or calendar. */
+export function getConnectableTypes(): ContentTypeDefinition[] {
+  return keyedIn(CONTENT_TYPES, (t) => Boolean(t.connect), ["true"]);
 }

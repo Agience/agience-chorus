@@ -85,7 +85,7 @@ describe('the phone artifact bar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     const sheet = screen.getByRole('dialog', { name: 'More for Digest' });
     const labels = [...sheet.querySelectorAll('li button span:first-child')].map((s) => s.textContent);
-    expect(labels).toEqual(['Remind me…', 'Copy ID', 'Archive']); // no Share: Mantle does not allow it
+    expect(labels).toEqual(['Assign to collections…', 'Remind me…', 'Copy ID', 'Archive']); // no Share: Mantle does not allow it
     fireEvent.click(screen.getByRole('button', { name: /Archive/ }));
     await waitFor(() => expect(updateArtifact).toHaveBeenCalledWith('wf-1', { state: 'archived' }));
     expect(onBack).toHaveBeenCalled();

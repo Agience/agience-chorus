@@ -799,8 +799,14 @@ async def grant_access(
     grantee: str,
     role: str = "viewer",
     grantee_type: str = "invite",
+    permission_slip: str = "",
 ) -> str:
     """Grant `role` on a collection, as an `invite` by default.
+
+    Made for a person by an agent, it goes through only on their permission slip for this very
+    grant (`permission_slip`, the signed slip as JSON). Without one Mantle puts the request in the
+    person's Inbox to sign and refuses with `slip_required`, naming the request: ask again with the
+    slip once they have signed it.
 
     Default is `invite` deliberately: mantle requires only can_share for an invite but can_admin for
     a direct user→user grant, because a direct grant bypasses the claim/identity flow. Defaulting to
@@ -818,6 +824,8 @@ async def grant_access(
     body = {"resource_id": collection_id, "grantee_type": grantee_type, "role": role,
             "target_entity": grantee,
             "target_entity_type": "email" if "@" in grantee else "person"}
+    if permission_slip:
+        body["permission_slip"] = permission_slip
     async with httpx.AsyncClient(timeout=10) as client:
         resp = await client.post(f"{MANTLE_URI}/grants", headers=headers, json=body)
     if resp.status_code not in (200, 201):

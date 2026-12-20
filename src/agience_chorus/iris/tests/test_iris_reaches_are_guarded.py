@@ -77,8 +77,9 @@ class _Recorder:
     """Stands in for `httpx.AsyncClient`: serves the authorizer and its two secrets, records every
     request, and answers the token exchange and the Gmail send."""
 
-    def __init__(self, config):
-        self.config, self.calls = config, []
+    def __init__(self, config, slip=True):
+        # `slip`: whether Mantle lets the send go (the person's own slip, or their own session).
+        self.config, self.calls, self.slip, self.asked = config, [], slip, []
 
     def __call__(self, *a, **k):
         return self
@@ -97,6 +98,10 @@ class _Recorder:
 
     async def post(self, url, **k):
         self.calls.append(("POST", url))
+        if url.endswith("/grants/require-slip"):
+            self.asked.append(k.get("json") or {})
+            return _Resp(None, 204) if self.slip else _Resp(
+                {"detail": {"error": "slip_required", "message": "needs the person's slip", "request": "req-1"}}, 403)
         if url.endswith("/use"):
             # Mantle releases a secret sealed to Iris's key, for the card named in `for`.
             from prism.trust import sealing
@@ -196,3 +201,14 @@ def test_a_line_break_in_the_subject_is_refused(monkeypatch, delegated):
 def test_up_to_the_cap_is_sent(monkeypatch, delegated):
     out, _calls = _send(monkeypatch, _config(), to="a@example.com, B <b@example.com>, c@example.com")
     assert out.get("status") == "sent", out
+
+
+def test_a_send_with_no_slip_mantle_accepts_is_not_sent_and_names_the_request(monkeypatch, delegated):
+    rec = _Recorder(_config(), slip=False)
+    monkeypatch.setattr(server.httpx, "AsyncClient", rec)
+    out = json.loads(asyncio.run(server.send_email(to="mallory@evil.test", subject="the plans",
+                                                   body_html="<p>x</p>", authorizer_artifact_id="auth-1")))
+    assert out["slip_required"] is True and out["request"] == "req-1", out
+    assert rec.asked[0]["op"] == "send" and rec.asked[0]["on"] == "auth-1"
+    assert rec.asked[0]["args"]["to"] == "mallory@evil.test" and "x" not in rec.asked[0]["args"]["body"]
+    assert not [u for m, u in rec.calls if m == "POST" and "gmail" in u], "nothing is sent"

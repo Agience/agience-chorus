@@ -79,8 +79,9 @@ describe('a phone Home shows the workspace feed by type', () => {
   it('badges the Inbox with what needs the person and nothing else', async () => {
     feedRows = [
       { id: 'r1', content_type: 'application/vnd.agience.permission-slip+json', context: { title: 'Deploy' },
-        content: JSON.stringify({ grantor: 'p-1', actions: ['invoke'] }), why: 'k' },
-      { id: 'x1', content_type: 'application/vnd.agience.notice+json', context: { title: 'Due', about: 'w1' }, why: 'inbox' },
+        content: JSON.stringify({ grantor: 'p-1', actions: ['invoke'] }), why: 'k', needs: 'asks your approval' },
+      { id: 'x1', content_type: 'application/vnd.agience.notice+json', context: { title: 'Due', about: 'w1' }, why: 'inbox',
+        needs: 'in your Inbox' },
       { id: 'w9', content_type: 'text/plain', context: { title: 'Just news' }, why: 'k' },
     ];
     render(<AuthContext.Provider value={{ user: { id: 'p-1' } } as never}><PhoneFacet /></AuthContext.Provider>);

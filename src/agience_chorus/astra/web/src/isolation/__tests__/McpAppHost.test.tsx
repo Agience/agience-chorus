@@ -76,6 +76,8 @@ const listLinksMock = vi.fn(async (..._args: unknown[]) => ({} as Record<string,
 
 const proxyToolCallMock = vi.fn();
 
+// The job's own key at Mantle (`keepJobKey`) has tests of its own; here it changes nothing.
+vi.mock('@/auth/custody', () => ({ keepJobKey: async () => true }));
 vi.mock('@/api/mcp', () => ({
   proxyToolCall: (...args: unknown[]) => proxyToolCallMock(...args),
 }));
@@ -1064,7 +1066,7 @@ describe('McpAppHost', () => {
       const { posted, dispatchFromIframe } = wireIframe(container);
       dispatchFromIframe({ jsonrpc: '2.0', id: 37, method: 'tools/call', params: { name: 'sign_slip', arguments: {} } });
       await waitFor(() => expect(responseFor(posted, 37)?.result).toBeDefined());
-      expect(confirmMock.mock.calls[0][0].description).toContain('It lets deployment invoke on release-1, at most 1 times.');
+      expect(confirmMock.mock.calls[0][0].description).toContain('It lets deployment invoke on release-1, once.');
       expect(signStoredSlipMock).toHaveBeenCalledWith('s1');
       expect(JSON.parse(responseFor(posted, 37)!.result!.content[0].text).signed).toBe(true);
     });

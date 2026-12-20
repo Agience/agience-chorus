@@ -90,11 +90,9 @@ loads it, it sets `window.__AGIENCE_CONFIG__`, and `getRuntimeConfig()` prefers 
 `import.meta.env` default — so the values in `runtime.ts` are a fallback that a browser never
 reaches. Change the wrong one and nothing happens.
 
-Its local-dev branch addresses the app's own origin (`originUri: '/'`, `mantleUri: '/api'`) and the
-dev server proxies onward, mirroring the production reverse proxy. Absolute loopback URLs
-there do not work: neither origin nor mantle sends CORS headers, and neither needs to, because no
-deployment makes a cross-origin request. Crystal is deliberately not proxied, matching the deployed
-block, which has no route for it either.
+Its local-dev branch addresses each service at its own loopback port, as a deployment addresses
+each at its own host. Origin and Mantle answer this app cross-origin: Origin's `FACET_URI` (and
+Mantle's `MANTLE_CORS_ORIGINS`, which defaults to it) names `http://localhost:5173`.
 
 ## Does every endpoint this app calls exist?
 

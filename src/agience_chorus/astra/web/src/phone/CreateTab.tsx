@@ -1,7 +1,8 @@
 /**
  * Create on the phone: Camera, Paste, File and Voice make an artifact from what the phone holds, and
- * below them the types the person can make here, from the content type registry. Every one lands in
- * the open workspace through the same path as the browser's upload and New, and opens full screen.
+ * below them the desktop's create list: a filter, the everyday types first and the rest under More
+ * types. Every one lands in the open workspace through the same path as the browser's upload and
+ * New, and opens full screen.
  */
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -9,7 +10,7 @@ import { toast } from 'sonner';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { useWorkspaces } from '../hooks/useWorkspaces';
 import { useUploadFiles } from '../hooks/useUploadFiles';
-import { getCreatableTypes } from '../registry/content-types';
+import CreateTypeList from '../components/browser/CreateTypeList';
 import type { Artifact } from '../context/workspace/workspace.types';
 import { PHONE } from './TabBar';
 
@@ -128,16 +129,8 @@ export default function CreateTab({ onOpen }: { onOpen: (a: Artifact) => void })
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={picked} data-testid="camera-input" />
       <input ref={file} type="file" multiple hidden onChange={picked} data-testid="file-input" />
       <div className="px-4 pb-1 pt-1 text-[13px] font-semibold" style={{ color: PHONE.muted }}>Types you can make here</div>
-      <main className="flex flex-col px-4 pb-4">
-        {getCreatableTypes().map((t) => (
-          <button key={t.id} type="button" onClick={() => void make(t.content_type)}
-                  className="flex min-h-[56px] w-full items-center gap-3.5 text-left text-base font-medium" style={{ color: PHONE.ink }}>
-            <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl" style={{ background: `${t.color}22` }} aria-hidden="true">
-              <t.icon style={{ color: t.color }} size={20} />
-            </span>
-            {t.label}
-          </button>
-        ))}
+      <main className="px-4 pb-4">
+        <CreateTypeList onSelect={(contentType) => void make(contentType)} />
       </main>
     </>
   );

@@ -1,121 +1,92 @@
-import { useEffect, useState, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { post } from '@/api/api';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+
+import { armConnected, finishConnect, type ConnectedSource } from '@/api/connect';
+import { TimerNotArmed } from '@/api/armTimer';
+import { confirmArmTimer, confirmHostedJob } from '@/components/common/confirmRun';
+import { ConfirmContext } from '@/context/dialog/ConfirmContext';
 
 /**
- * OAuthCallback — handles the redirect from an upstream OAuth provider
- * (e.g. Google) after the user authorizes an Authorizer artifact.
- *
- * Flow:
- *   1. Parse `code` + `state` (nonce) from URL params.
- *   2. Retrieve PKCE `code_verifier` + artifact context from sessionStorage.
- *   3. POST /auth/authorizer/complete-oauth to finish the exchange.
- *   4. Show success → navigate back to workspace.
+ * Where a provider sends the person back after they consent to connect a source (api/connect):
+ * Iris writes the sources the person picked, each gets a timer that reads it, and the person turns
+ * each on here with one approval at Origin.
  */
 export default function OAuthCallback() {
   const navigate = useNavigate();
   const location = useLocation();
-  const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
-  const [errorMessage, setErrorMessage] = useState('');
-  const processedRef = useRef(false);
+  const dialog = useContext(ConfirmContext);
+  const [connected, setConnected] = useState<ConnectedSource[] | null>(null);
+  // Per source: 'on', 'turning', or what stopped it turning on ('' when the person declined).
+  const [on, setOn] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const started = useRef(false);
 
   useEffect(() => {
-    if (processedRef.current) return;
-    processedRef.current = true;
-
+    if (started.current) return;
+    started.current = true;
     const params = new URLSearchParams(location.search);
     const code = params.get('code');
-    const nonce = params.get('state');
-
-    if (!code || !nonce) {
-      setStatus('error');
-      setErrorMessage('Missing authorization code or state parameter.');
+    const state = params.get('state');
+    if (params.get('error')) {
+      setError('You did not give consent, so nothing was connected.');
       return;
     }
-
-    // Retrieve stored PKCE data
-    const storageKey = `authorizer_oauth_${nonce}`;
-    const raw = sessionStorage.getItem(storageKey);
-    if (!raw) {
-      setStatus('error');
-      setErrorMessage('OAuth session expired or invalid. Please try connecting again.');
+    if (!code || !state) {
+      setError('The provider sent no consent back. Start the connect again.');
       return;
     }
+    finishConnect(code, state).then(setConnected, (e: unknown) => {
+      setError(e instanceof Error && e.message ? e.message : 'The source could not be connected.');
+    });
+  }, [location.search]);
 
-    let stored: {
-      code_verifier: string;
-      authorizer_artifact_id: string;
-      workspace_id: string;
-    };
-    try {
-      stored = JSON.parse(raw);
-    } catch {
-      setStatus('error');
-      setErrorMessage('Failed to parse OAuth session data.');
-      return;
-    }
-
-    // Clean up session storage
-    sessionStorage.removeItem(storageKey);
-
-    const redirectUri = `${window.location.origin}/oauth/callback`;
-
-    // Complete the upstream OAuth exchange via the dedicated auth endpoint.
-    post('/auth/authorizer/complete-oauth', {
-      workspace_id: stored.workspace_id,
-      authorizer_artifact_id: stored.authorizer_artifact_id,
-      authorization_code: code,
-      code_verifier: stored.code_verifier,
-      redirect_uri: redirectUri,
-    })
-      .then(() => {
-        setStatus('success');
-        setTimeout(() => navigate('/', { replace: true }), 1500);
-      })
-      .catch((err) => {
-        console.error('Authorizer OAuth completion failed:', err);
-        setStatus('error');
-        setErrorMessage('Failed to complete account connection. Please try again.');
-      });
-  }, [location.search, navigate]);
-
-  if (status === 'error') {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-4 gap-4">
-        <div
-          className="bg-red-100 border border-red-400 text-red-600 px-4 py-3 rounded"
-          role="alert"
-        >
-          <strong className="font-bold">Error: </strong>
-          <span>{errorMessage}</span>
-        </div>
-        <button
-          onClick={() => navigate('/', { replace: true })}
-          className="text-sm underline text-muted-foreground hover:text-foreground"
-        >
-          Return to workspace
-        </button>
-      </div>
+  const turnOn = (c: ConnectedSource) => {
+    if (!dialog) return;
+    setOn((was) => ({ ...was, [c.source]: 'turning' }));
+    armConnected(c, (titles) => confirmArmTimer(dialog, titles), () => confirmHostedJob(dialog)).then(
+      () => setOn((was) => ({ ...was, [c.source]: 'on' })),
+      (e: unknown) => setOn((was) => ({
+        ...was,
+        [c.source]: e instanceof TimerNotArmed ? '' : (e instanceof Error && e.message ? e.message : 'It was not turned on.'),
+      })),
     );
-  }
-
-  if (status === 'success') {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <div className="text-green-600 text-2xl mb-2">Account connected</div>
-          <p className="text-sm text-muted-foreground">Redirecting...</p>
-        </div>
-      </div>
-    );
-  }
+  };
+  const stopped = (c: ConnectedSource) => ['', 'on', 'turning', undefined].includes(on[c.source]) ? '' : on[c.source];
 
   return (
-    <div className="min-h-screen flex items-center justify-center">
-      <div className="text-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-gray-900 mx-auto mb-4" />
-        <p>Connecting account...</p>
-      </div>
-    </div>
+    <main className="mx-auto flex min-h-screen max-w-md flex-col gap-4 px-5 py-10">
+      <h1 className="text-[22px] font-bold">Connect a source</h1>
+      {error && <p role="alert" className="text-[15px]">{error}</p>}
+      {!error && connected === null && <p className="text-[15px]">Connecting…</p>}
+      {connected && (
+        <>
+          <p className="text-[15px]">
+            Turn each source on to start reading it into your Inbox. You approve each at Origin.
+          </p>
+          <ul aria-label="Connected sources" className="flex flex-col gap-2">
+            {connected.map((c) => (
+              <li key={c.source} className="flex flex-col rounded-xl border px-3 py-2">
+                <div className="flex min-h-[44px] items-center justify-between gap-3">
+                  <span className="text-base font-semibold">{c.title}</span>
+                  {on[c.source] === 'on'
+                    ? <span className="text-[15px]">On</span>
+                    : (
+                      <button type="button" disabled={on[c.source] === 'turning'} onClick={() => turnOn(c)}
+                              className="min-h-[44px] rounded-xl px-4 text-[15px] font-semibold underline">
+                        {on[c.source] === 'turning' ? 'Turning on…' : 'Turn on'}
+                      </button>
+                    )}
+                </div>
+                {stopped(c) && <p role="alert" className="pb-1 text-[15px]">{stopped(c)}</p>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <button type="button" onClick={() => navigate('/', { replace: true })}
+              className="min-h-[44px] self-start text-[15px] underline">
+        Back to the app
+      </button>
+    </main>
   );
 }

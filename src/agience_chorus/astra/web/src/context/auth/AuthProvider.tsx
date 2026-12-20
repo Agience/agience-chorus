@@ -1,11 +1,12 @@
 import { clearToken, readToken, savePkce, saveToken } from '@/display-state/session';
-import React, { useState, ReactNode, useEffect, useCallback } from 'react';
+import React, { useState, ReactNode, useEffect, useCallback, useRef } from 'react';
 import { get, del } from '../../api/api';
 import { getRuntimeConfig } from '../../config/runtime';
 import { User } from './auth.types';
 import { AuthContext } from './AuthContext';
 import { consumeSpState } from '@/display-state/spState';
 import { forgetMantleToken } from '../../auth/mantleToken';
+import { closeCustody, openCustody } from '../../auth/custody';
 import { originFreshSignInUrl } from '../../auth/originSignIn';
 import { rememberSignedOut, signInReason } from '../../auth/sessionEnd';
 
@@ -23,6 +24,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // form): the workspace is replaced at once, so it is not left on screen (and usable) while that
   // navigation completes.
   const [leaving, setLeaving] = useState<string | null>(null);
+  // The passkey's custody secret from the return fragment (auth/custody), held only until the
+  // token it came with is confirmed, then used once and dropped.
+  const custodySecret = useRef<string | null>(null);
 
   useEffect(() => {
     // SP return path: Origin (the IdP) sends us back with the token in the URL
@@ -39,6 +43,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       if (fragToken && consumeSpState(frag.get('state'))) {
         console.log('[AuthProvider] mount — token arrived in fragment from the IdP');
+        custodySecret.current = frag.get('custody') || null;
         saveToken(fragToken);
         setToken(fragToken);
         return;
@@ -64,6 +69,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     get<User>('/auth/userinfo', { signal: controller.signal })
       .then((res) => {
         console.log('[AuthProvider] /auth/userinfo OK');
+        const secret = custodySecret.current;
+        custodySecret.current = null;
+        if (secret) void openCustody(secret);
         setUser(res);
         setIsAuthenticated(true);
       })
@@ -141,7 +149,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     window.location.href = `${ORIGIN_URI}/auth/authorize?${params.toString()}`;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await closeCustody();
     clearToken();
     // The sign-in page that follows says the person signed out (auth/sessionEnd).
     rememberSignedOut();
@@ -169,7 +178,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // the form rather than handing back the token Origin's page still holds; otherwise Origin's
   // authorization form. A live Origin session may still answer at once with a new token; the
   // stale one is gone either way.
-  const signInAgain = () => {
+  const signInAgain = async () => {
+    await closeCustody();
     clearToken();
     forgetMantleToken();
     setToken(null);

@@ -47,6 +47,26 @@ declare module 'virtual:content-types' {
     host_constraints: string[];
   }
 
+  /** One kind of a type a person may connect: its label, the provider whose consent it needs, and the
+   *  scopes it reads. */
+  export interface ConnectKind {
+    kind: string;
+    label: string;
+    provider: string;
+    scopes: string[];
+  }
+
+  /** A provider whose consent a connect needs, by the name a person knows it by. */
+  export interface ConnectProvider {
+    label: string;
+  }
+
+  /** A type's `ui.connect`: the kinds a person may connect and the providers they need. */
+  export interface ConnectSpec {
+    kinds: ConnectKind[];
+    providers: Record<string, ConnectProvider>;
+  }
+
   export interface ResolvedContentType {
     /** Stable identifier — from `id` in presentation.json or derived from content type. */
     id: string;
@@ -68,6 +88,8 @@ declare module 'virtual:content-types' {
     is_container: boolean;
     creatable: boolean;
     everyday?: boolean;
+    /** The kinds a person may connect (`ui.connect`), and the providers whose consent they need. */
+    connect?: ConnectSpec | null;
     /** Who the type's artifacts are for: `platform` when the platform holds them, not a person. */
     audience?: string;
     open_action: string | null;

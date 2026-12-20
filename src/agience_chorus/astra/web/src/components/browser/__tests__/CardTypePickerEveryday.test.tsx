@@ -15,14 +15,14 @@ vi.mock('@/registry/content-types', () => ({
   ],
 }));
 
-const tiles = () => screen.getAllByRole('button').map(b => b.textContent ?? '').filter(t => !/^More types$|^Fewer types$/.test(t));
+const tiles = () => screen.getAllByRole('option').map(b => b.textContent ?? '');
 
 describe('the create list', () => {
   it('opens on the everyday types, Markdown among the first few', () => {
     render(<CardTypePickerDialog open onOpenChange={() => {}} onSelect={() => {}} />);
     expect(tiles().slice(0, 4)).toContain('Markdown');
     expect(tiles()).toEqual(expect.arrayContaining(['Chat', 'Collection', 'Markdown', 'Plain text']));
-    expect(screen.queryByRole('button', { name: 'Authorizer' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Authorizer' })).toBeNull();
   });
 
   it('keeps the other types under one More group', () => {
@@ -31,7 +31,7 @@ describe('the create list', () => {
     expect(more).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(more);
     expect(screen.getByRole('button', { name: 'Fewer types' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Authorizer' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'MCP server' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Authorizer' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'MCP server' })).toBeTruthy();
   });
 });

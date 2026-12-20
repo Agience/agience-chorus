@@ -125,9 +125,15 @@ async def use_secret(client: Any, mantle_uri: str, secret_id: str, card_id: str,
     resp = await client.post(artifact_url(mantle_uri, secret_id, "use"), headers=headers,
                              json={"for": card_id, "nonce": nonce}, timeout=15)
     if resp.status_code != 200:
+        # Mantle's own reason: which of the use's checks refused it (`POST /artifacts/{id}/use`).
+        try:
+            why = str((resp.json() or {}).get("detail") or "")
+        except ValueError:
+            why = ""
         raise SecretUnavailable(
-            f"the secret cannot be used on your grant ({resp.status_code}): it needs your Invoke "
-            f"on the card and its secret, and {persona}'s own Read on the secret")
+            f"the secret cannot be used on your grant ({resp.status_code}): "
+            + (why or f"it needs your Invoke on the card and its secret, and {persona}'s own Read "
+                      "on the secret"))
     answer = resp.json() or {}
     try:
         use_verdict.verify(answer.get("verdict") or "", persona=persona, delegation=delegation,

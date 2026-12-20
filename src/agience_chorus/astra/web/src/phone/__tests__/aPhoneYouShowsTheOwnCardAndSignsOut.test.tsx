@@ -26,7 +26,7 @@ vi.mock('../../registry/viewer-map', () => ({
 }));
 vi.mock('../../registry/content-types', () => {
   const person = { id: 'person', content_type: 'application/vnd.agience.person+json', label: 'Person', color: '#06b6d4' };
-  return { getSearchableTypes: () => [person], getContentType: () => person };
+  return { getSearchableTypes: () => [person], getContentType: () => person, getConnectableTypes: () => [] };
 });
 
 import PhoneFacet from '../PhoneFacet';

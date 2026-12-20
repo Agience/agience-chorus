@@ -10,9 +10,9 @@ const runtime = vi.hoisted(() => ({ idpUri: '' }));
 vi.mock('../../../config/runtime', () => ({
   getRuntimeConfig: () => ({ originUri: 'https://my.agience.ai', clientId: 'platform', ...runtime }),
 }));
-vi.mock('../../../api/api', () => ({ get: vi.fn(), del: vi.fn() }));
+vi.mock('../../../api/api', () => ({ get: vi.fn(), del: vi.fn(), post: vi.fn() }));
 
-import { get } from '../../../api/api';
+import { get, post } from '../../../api/api';
 import { AuthProvider } from '../AuthProvider';
 import { useAuth } from '../../../hooks/useAuth';
 
@@ -49,7 +49,7 @@ describe('AuthProvider — sign out', () => {
   it('as a service provider, clears its token and ends the IdP session', async () => {
     runtime.idpUri = 'https://origin.agience.ai/';
     await signOut();
-    expect(localStorage.getItem('access_token')).toBeNull();
+    await waitFor(() => expect(localStorage.getItem('access_token')).toBeNull());
     expect(assign).toHaveBeenCalledWith(
       'https://origin.agience.ai/logout?return=https%3A%2F%2Fmy.agience.ai%2F');
   });
@@ -58,14 +58,26 @@ describe('AuthProvider — sign out', () => {
     // 2026-10-12, a tester: the home screen flashed before the login page.
     runtime.idpUri = 'https://origin.agience.ai/';
     await signOut();
-    expect(screen.getByRole('status')).toHaveTextContent('Signing out');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Signing out'));
     expect(screen.queryByTestId('authenticated')).toBeNull();
   });
 
   it('as the IdP itself, signs out locally and goes nowhere', async () => {
     runtime.idpUri = '';
     await signOut();
-    expect(localStorage.getItem('access_token')).toBeNull();
+    await waitFor(() => expect(localStorage.getItem('access_token')).toBeNull());
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("closes the sign-in's key on the person's token, from a reloaded page too", async () => {
+    // A page reloaded after the key was opened: that it is open is kept in this tab.
+    runtime.idpUri = '';
+    sessionStorage.setItem('custody_open', '1');
+    const sentOn = [];
+    post.mockImplementation(async (url, body) => { sentOn.push([url, body, localStorage.getItem('access_token')]); });
+    await signOut();
+    await waitFor(() => expect(localStorage.getItem('access_token')).toBeNull());
+    expect(sentOn).toEqual([['/custody/close', {}, 'jwt']]);
+    expect(sessionStorage.getItem('custody_open')).toBeNull();
   });
 });

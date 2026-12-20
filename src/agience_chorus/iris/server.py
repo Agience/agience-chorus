@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import html
 import json
 import logging
@@ -92,6 +93,20 @@ _MAX_RECIPIENTS: int = 3
 
 #: fetch_url stops reading here, whatever `max_length` asks for.
 _FETCH_URL_MAX_BYTES: int = 2_000_000
+
+#: Why a person's account is not connected or read here: the items a source writes go to the store Iris
+#: writes to, and only a store that is the person's own may hold them.
+NOT_YOUR_STORE = ("this platform's store is not your own: its backups and restore rehearsals would carry "
+                  "your account's items, so an account is connected and read only where your items go to "
+                  "your own store")
+
+
+def _personal_store() -> bool:
+    """Whether the Mantle Iris writes to is the person's own store (IRIS_PERSONAL_STORE), where a
+    source's items may go. Off unless set: a platform's store is backed up and rehearsed as the
+    platform's, so it holds no person's channel items."""
+    return os.getenv("IRIS_PERSONAL_STORE", "").strip().lower() in ("1", "true", "yes")
+
 
 MCP_TRANSPORT: str = os.getenv("MCP_TRANSPORT", "streamable-http")
 MCP_HOST: str = os.getenv("MCP_HOST", "0.0.0.0")
@@ -175,9 +190,16 @@ async def _gmail_access_token(client: httpx.AsyncClient, config: dict, authorize
     the allowlist before any secret is read: the exchange POSTs the client secret and the refresh
     token, and must only ever POST them to a known OAuth provider. Raises `EgressRefused`.
     """
-    token_endpoint = _egress.require_token_endpoint(config.get("token_endpoint") or _GMAIL_TOKEN_URL)
-    client_secret = await _fetch_secret_material(client, config["client_secret_artifact_id"],
-                                                 authorizer_id, headers, endpoint=token_endpoint)
+    if config.get("client"):
+        # A person's connect: the platform's client (its secret on the platform's delegation, for
+        # its own token URL), and the person's refresh token on theirs, through their authorizer.
+        platform = await _platform_client(client, str(config["client"]), secret=True)
+        token_endpoint, client_secret = platform["token_url"], platform["client_secret"]
+        config = dict(config, client_id=platform["client_id"])
+    else:
+        token_endpoint = _egress.require_token_endpoint(config.get("token_endpoint") or _GMAIL_TOKEN_URL)
+        client_secret = await _fetch_secret_material(client, config["client_secret_artifact_id"],
+                                                     authorizer_id, headers, endpoint=token_endpoint)
     refresh_token = await _fetch_secret_material(client, config["refresh_token_artifact_id"],
                                                  authorizer_id, headers, endpoint=token_endpoint)
     resp = await client.post(
@@ -238,8 +260,13 @@ async def send_email(
     body_html: str,
     authorizer_artifact_id: str = "",
     workspace_id: str = "",
+    permission_slip: str = "",
 ) -> str:
     """Send an email using an Authorizer artifact's OAuth credentials.
+
+    A send leaves the person's store, so an agent sends for them only on their permission slip for
+    this very send (`permission_slip`): Mantle checks it (`POST /grants/require-slip`), and without
+    one asks them in their Inbox and the send is refused with `slip_required`.
 
     Args:
         to: Recipient email address.
@@ -255,14 +282,217 @@ async def send_email(
         headers = _require_user_headers()
     except MissingDelegationError as exc:
         return json.dumps({"error": f"send_email refused: {exc}"})
-    return await _send_via_authorizer(to, subject, body_html,
-                                      (authorizer_artifact_id or IRIS_AUTHORIZER_ARTIFACT_ID).strip(), headers)
+    authorizer = (authorizer_artifact_id or IRIS_AUTHORIZER_ARTIFACT_ID).strip()
+
+    def slip(sent_to: str):
+        return _require_slip(headers, authorizer, "send", {
+            "to": sent_to, "subject": subject, "body": hashlib.sha256(body_html.encode("utf-8")).hexdigest()},
+            permission_slip, f"Send an email to {sent_to}: {subject}")
+    return await _send_via_authorizer(to, subject, body_html, authorizer, headers, slip=slip)
+
+
+async def _require_slip(headers: dict, on: str, op: str, args: dict, permission_slip: str,
+                        title: str) -> Optional[dict]:
+    """None when Mantle lets this write go on the caller's delegation; else its refusal, with the
+    slip request it put in the person's Inbox (`slip_required`, `request`)."""
+    body = {"on": on, "op": op, "args": args, "title": title[:200]}
+    if permission_slip:
+        body["permission_slip"] = permission_slip
+    async with httpx.AsyncClient(timeout=15) as client:
+        r = await client.post(f"{MANTLE_URI}/grants/require-slip", headers=headers, json=body)
+    if r.status_code == 204:
+        return None
+    try:
+        detail = r.json().get("detail")
+    except ValueError:
+        detail = None
+    if isinstance(detail, dict) and detail.get("error") == "slip_required":
+        return {"slip_required": True, "request": detail.get("request"), "message": str(detail.get("message") or "")}
+    return {"slip_required": False, "request": None, "message": f"Mantle answered {r.status_code}"}
+
+
+@mcp.tool(
+    description=(
+        "Read a source: a channel the caller already gets (a vnd.agience.source+json artifact, its "
+        "kind gmail, google_calendar or github), writing each item newer than the source's cursor "
+        "into the source's collection "
+        "as a message artifact with a link back to it, and keeping the newest item's time as the "
+        "cursor. The source type's read operation runs it, and a timer on the source reads it on a "
+        "schedule. The credential is opened through the authorizer the source names and is never "
+        "returned or stored."
+    )
+)
+async def read_source(artifact_id: str) -> str:
+    """Read the source `artifact_id` on the caller's delegation: the count of items it wrote."""
+    from agience_chorus.iris import sources
+
+    if not _personal_store():
+        return json.dumps({"error": f"read_source refused: {NOT_YOUR_STORE}"})
+    try:
+        headers = _require_user_headers()
+    except MissingDelegationError as exc:
+        return json.dumps({"error": f"read_source refused: {exc}"})
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            store = sources.Store(MANTLE_URI, headers, client)
+            written = await sources.read_source(store, client, await store.source(artifact_id))
+    except httpx.HTTPStatusError as exc:
+        return json.dumps({"error": f"read_source failed: {exc.response.status_code} at {exc.request.url.host}"})
+    except (MissingDelegationError, _egress.EgressRefused, SecretUnavailable, ValueError, KeyError) as exc:
+        return json.dumps({"error": f"read_source refused: {exc}"})
+    return json.dumps({"artifact_id": artifact_id, "written": written})
+
+
+def _platform_client_id(provider: str) -> str:
+    """The platform OAuth client authorizer for `provider`, by the id Mantle's provisioner derives
+    (`seed_provisioning/platform_oauth`); "" when the instance namespace is unavailable."""
+    import uuid as _uuid
+
+    from prism.trust.service_identity import get_instance_namespace
+
+    ns = get_instance_namespace()
+    if not ns or not re.fullmatch(r"[a-z0-9_-]{1,40}", provider or ""):
+        return ""
+    return str(_uuid.uuid5(ns, "platform/platform-oauth-%s-authorizer" % provider))
+
+
+async def _platform_credential_delegation(client: httpx.AsyncClient) -> str:
+    """The platform's delegation for its own credentials (its mail sender, its OAuth clients),
+    obtained by Iris signing as itself: Mantle releases their secrets to Iris alone, each where it
+    names."""
+    resp = await client.post(f"{_auth.origin_uri.rstrip('/')}/internal/system-delegation",
+                             headers={"Authorization": f"Bearer {_auth.sign_exchange_jwt()}"},
+                             json={"purpose": "platform-credential"}, timeout=15)
+    resp.raise_for_status()
+    return (resp.json() or {}).get("token", "")
+
+
+async def _platform_client(client: httpx.AsyncClient, authorizer_id: str, *, secret: bool,
+                           at: str = "token_url") -> dict:
+    """The platform OAuth client `authorizer_id`: its settings, and with `secret` its client secret,
+    released on the platform's delegation for the client's URL `at` (its token URL, or its revoke
+    URL for a revoke that authenticates the client) and nowhere else."""
+    from agience_chorus.iris import connect as _connect
+
+    if not authorizer_id:
+        raise _connect.Refused("this platform has no client for that provider")
+    headers = {"Authorization": f"Bearer {await _platform_credential_delegation(client)}"}
+    r = await client.get(f"{MANTLE_URI}/artifacts/{authorizer_id}", headers=headers)
+    if r.status_code == 404:
+        raise _connect.Refused("this platform has no client for that provider")
+    r.raise_for_status()
+    raw = r.json().get("content")
+    settings = json.loads(raw) if isinstance(raw, str) and raw else (raw or {})
+    out = {"client_id": settings["client_id"], "authorize_url": settings["authorize_url"],
+           "token_url": settings["token_endpoint"], "authorize_params": settings.get("authorize_params") or {},
+           **({"revoke_url": settings["revoke_endpoint"]} if settings.get("revoke_endpoint") else {}),
+           **({"revoke_request": settings["revoke_request"]} if settings.get("revoke_request") else {}),
+           "endpoints": settings.get("endpoints") or {}}
+    if secret:
+        out["client_secret"] = await _use_secret(client, MANTLE_URI, settings["client_secret_artifact_id"],
+                                                 authorizer_id, headers, "iris", endpoint=out[at])
+    return out
+
+
+@mcp.tool(
+    description=(
+        "Start connecting a channel the caller already gets as a source: the consent page of the "
+        "platform's client for `provider`, asking for `scopes`, sending the person back to "
+        "`redirect_uri` with a code only the holder of `code_challenge`'s verifier can exchange."
+    )
+)
+async def connect_begin(provider: str, scopes: list, redirect_uri: str, code_challenge: str,
+                        state: str) -> str:
+    """The consent page to send the person to, as `{url}`."""
+    from agience_chorus.iris import connect as _connect
+
+    if not _personal_store():
+        return json.dumps({"error": f"connect_begin refused: {NOT_YOUR_STORE}"})
+    try:
+        _require_user_headers()
+        async with httpx.AsyncClient(timeout=30) as client:
+            platform = await _platform_client(client, _platform_client_id(provider), secret=False)
+        return json.dumps({"url": _connect.consent_url(platform, [str(s) for s in scopes or []],
+                                                        redirect_uri, code_challenge, state)})
+    except httpx.HTTPStatusError as exc:
+        return json.dumps({"error": f"connect_begin failed: {exc.response.status_code} at {exc.request.url.host}"})
+    except (MissingDelegationError, _connect.Refused, KeyError) as exc:
+        return json.dumps({"error": f"connect_begin refused: {exc}"})
+
+
+@mcp.tool(
+    description=(
+        "Finish connecting a source: exchange the consent's `code` with the app's `code_verifier` "
+        "and write, on the caller's delegation, their credential, its authorizer and a source of "
+        "each of `kinds` ({kind, label}) into the collection `into`. Answers the sources; no "
+        "token is returned or logged."
+    )
+)
+async def connect_finish(provider: str, label: str, code: str, code_verifier: str, redirect_uri: str,
+                         into: str, kinds: list) -> str:
+    """The sources written, as `{sources: [{id, title}]}`."""
+    from agience_chorus.iris import connect as _connect
+
+    if not _personal_store():
+        return json.dumps({"error": f"connect_finish refused: {NOT_YOUR_STORE}"})
+    try:
+        headers = _require_user_headers()
+        client_ref = _platform_client_id(provider)
+        async with httpx.AsyncClient(timeout=30) as client:
+            platform = await _platform_client(client, client_ref, secret=True)
+            made = await _connect.connect(
+                client, MANTLE_URI, headers, provider=provider, label=label or provider,
+                client=platform, client_ref=client_ref,
+                kinds=[k for k in kinds or [] if isinstance(k, dict)], into=into, code=code,
+                code_verifier=code_verifier, redirect_uri=redirect_uri)
+        return json.dumps({"sources": made})
+    except httpx.HTTPStatusError as exc:
+        return json.dumps({"error": f"connect_finish failed: {exc.response.status_code} at {exc.request.url.host}"})
+    except (MissingDelegationError, _connect.Refused, SecretUnavailable, KeyError) as exc:
+        return json.dumps({"error": f"connect_finish refused: {exc}"})
+
+
+@mcp.tool(
+    description=(
+        "Disconnect a connected account, from any source it reads: revoke its token at the "
+        "provider, then delete its credential, its authorizer, every source reading through it "
+        "and their timers, and with `remove_items` every item those sources brought in. A token "
+        "the provider does not take back leaves everything in place, to try again."
+    )
+)
+async def disconnect(source_id: str, remove_items: bool = False) -> str:
+    """What was removed, as `{revoked, sources, timers, authorizer, credential, items}`."""
+    from agience_chorus.iris import connect as _connect
+
+    if not _personal_store():
+        return json.dumps({"error": f"disconnect refused: {NOT_YOUR_STORE}"})
+    try:
+        headers = _require_user_headers()
+        async with httpx.AsyncClient(timeout=30) as client:
+            async def platform(ref: str) -> dict:
+                settings = await _platform_client(client, ref, secret=False)
+                if settings.get("revoke_url") and (settings.get("revoke_request") or {}).get("client_auth"):
+                    return await _platform_client(client, ref, secret=True, at="revoke_url")
+                return settings
+
+            async def release(credential: str, card: str, endpoint: str) -> str:
+                return await _fetch_secret_material(client, credential, card, headers, endpoint=endpoint)
+
+            done = await _connect.disconnect(client, MANTLE_URI, headers, source_id, client=platform,
+                                             release=release, remove_items=bool(remove_items))
+        return json.dumps(done)
+    except httpx.HTTPStatusError as exc:
+        return json.dumps({"error": f"disconnect failed: {exc.response.status_code} at {exc.request.url.host}"})
+    except (MissingDelegationError, _connect.Refused, SecretUnavailable, KeyError) as exc:
+        return json.dumps({"error": f"disconnect refused: {exc}"})
 
 
 async def _send_via_authorizer(to: str, subject: str, body_html: str, authorizer_id: str,
-                               headers: dict) -> str:
+                               headers: dict, slip=None) -> str:
     """Send through `authorizer_id` on `headers`' authority: the caller's delegation for
-    `send_email`, the platform system delegation Iris obtained as itself for platform mail."""
+    `send_email`, the platform system delegation Iris obtained as itself for platform mail.
+    `slip(to)`, when given, is asked once the send is otherwise ready and just before it goes: its
+    refusal (`_require_slip`) is answered and nothing is sent."""
     recipients, refusal = _parse_recipients(to)
     if refusal:
         return json.dumps({"error": f"send_email refused: {refusal}"})
@@ -294,6 +524,9 @@ async def _send_via_authorizer(to: str, subject: str, body_html: str, authorizer
             #    operator, who holds read on the bound secrets.
             access_token = await _gmail_access_token(client, config, authorizer_id, headers)
             sender_address = config.get("sender_address", "")
+            refused = await slip(to) if slip else None
+            if refused:
+                return json.dumps({"error": f"send_email refused: {refused['message']}", **refused})
 
             # 3. Build the MIME message and send via Gmail.
             msg = MIMEMultipart("alternative")
@@ -343,16 +576,6 @@ def _platform_authorizer_id() -> str:
     return str(_uuid.uuid5(ns, "platform/platform-email-authorizer")) if ns else ""
 
 
-async def _platform_mail_delegation(client: httpx.AsyncClient) -> str:
-    """The platform system delegation for mail, obtained by Iris signing as itself, so Mantle
-    releases the authorizer's secrets to a persona that proved who it is."""
-    resp = await client.post(f"{_auth.origin_uri.rstrip('/')}/internal/system-delegation",
-                             headers={"Authorization": f"Bearer {_auth.sign_exchange_jwt()}"},
-                             json={"purpose": "platform-mail"}, timeout=15)
-    resp.raise_for_status()
-    return (resp.json() or {}).get("token", "")
-
-
 @mcp.custom_route("/platform-mail", methods=["POST"])
 async def platform_mail(request):
     """Send a platform message (`to`, `subject`, `body_html`) through the platform's authorizer.
@@ -378,7 +601,7 @@ async def platform_mail(request):
                             status_code=503)
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            delegation = await _platform_mail_delegation(client)
+            delegation = await _platform_credential_delegation(client)
     except httpx.HTTPError as exc:
         return JSONResponse({"error": f"no platform mail delegation: {type(exc).__name__}"}, status_code=502)
     if not delegation:
@@ -742,7 +965,7 @@ async def send_message(
 
 @mcp.tool(
     description=(
-        "Link your account on a channel (Slack) to Agience, so the assistant answers you there "
+        "Link your account on a channel (Slack or Telegram) to Agience, so the assistant answers you there "
         "from what you can read. Give the code the assistant sent you on the channel, and the id "
         "and sealed token of the Key you created for it, sealed to iris (Key: agent the "
         "channel's assistant, sealed_to iris): only iris opens it."
@@ -756,21 +979,25 @@ async def link_channel(code: str, key_id: str, sealed_key: dict) -> str:
         sealed_key: The Key's token as its create answered it sealed to iris
             (`issued.sealed.token_hash.iris`).
     """
-    from agience_chorus.iris import slack_watch
+    from agience_chorus.iris import channel_watch as cw
+    from agience_chorus.iris.slack_watch import Slack
+    from agience_chorus.iris.telegram_watch import Telegram
 
-    cfg = slack_watch.Config()
-    if cfg.missing():
+    channels = [c for c in (Slack(), Telegram()) if not c.missing()]
+    if not channels:
         return json.dumps({"error": "no channel adapter is set up on this host"})
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            store = slack_watch.Store(cfg, client)
-            directory = await slack_watch.Directory().read(store)
-            linked = await slack_watch.link(store, directory, code, key_id, sealed_key)
-    except LookupError as exc:
-        return json.dumps({"error": str(exc)})
-    except httpx.HTTPError as exc:
-        return json.dumps({"error": "the registry could not be read or written: %s" % exc})
-    return json.dumps({"linked": linked.get("member"), "key": key_id})
+    errors = []
+    for cfg in channels:                # the code is one channel's; the first that holds it links
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                store = cw.Store(cfg, client)
+                linked = await cw.link(store, await cw.Directory().read(store), code, key_id, sealed_key)
+            return json.dumps({"linked": linked.get("member"), "channel": cfg.NAME, "key": key_id})
+        except LookupError as exc:
+            errors.append(str(exc))
+        except httpx.HTTPError as exc:
+            return json.dumps({"error": "the registry could not be read or written: %s" % exc})
+    return json.dumps({"error": next((e for e in errors if e != cw.NO_MATCH), errors[-1])})
 
 
 # ---------------------------------------------------------------------------
@@ -1237,15 +1464,17 @@ def create_server_app():
 
 
 async def server_startup() -> None:
-    """Run Iris startup tasks. The trust map is on disk; nothing to fetch. The Slack channel adapter
-    starts here when it is turned on (`slack_watch.start`); it never fails the boot."""
+    """Run Iris startup tasks. The trust map is on disk; nothing to fetch. The Slack and Telegram channel
+    adapters start here when each is turned on (`slack_watch.start`, `telegram_watch.start`); they
+    never fail the boot."""
     await _auth.startup()
     try:
-        from agience_chorus.iris import slack_watch
+        from agience_chorus.iris import slack_watch, telegram_watch
 
         slack_watch.start()
+        telegram_watch.start()
     except Exception:  # noqa: BLE001
-        log.warning("iris: the Slack channel adapter failed to start", exc_info=True)
+        log.warning("iris: a channel adapter failed to start", exc_info=True)
 
 
 # ---------------------------------------------------------------------------

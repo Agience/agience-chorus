@@ -8,9 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import api from '../api'
 import { createGrant, deleteGrant, listGrants } from '../collections'
-import { recordInvite } from '../inviteArtifacts'
 
-vi.mock('../inviteArtifacts', () => ({ recordInvite: vi.fn(async () => 'a1') }))
 
 const DIGEST = 'a'.repeat(64)
 const ENTRY = { kind: 'grant', grant_id: 'i-prep', grantee_id: 'h', grantee_type: 'invite',
@@ -50,7 +48,6 @@ function mantle(entry = ENTRY) {
 const paths = (sent: Sent[]) => sent.map((s) => s.url.replace(/^.*\/auth\/me\/authority/, ''))
 
 afterEach(() => {
-  vi.mocked(recordInvite).mockClear()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -80,7 +77,6 @@ describe('an invite is made at Mantle on the person\'s proof and mailed by Origi
     expect(g.target_entity).toBe('bob@x.test')
     expect((g as unknown as { invite_echo: unknown }).invite_echo).toEqual(
       { resource_id: 'W', resource_name: 'Plans', email: 'bob@x.test' })
-    expect(recordInvite).toHaveBeenCalledWith('i-prep')
   })
 
   it('an invite with no address is not made: nothing is sent', async () => {
@@ -119,7 +115,6 @@ describe('an invite is made at Mantle on the person\'s proof and mailed by Origi
     expect(paths(sent)).toEqual(['/invite-target', '/grant-proof', '/invites/i-prep/mail',
                                  '/grant-proof'])
     expect(del).toHaveBeenCalledWith('/grants/i-prep', { headers: { 'X-Grant-Proof': 'proof-1' } })
-    expect(recordInvite).not.toHaveBeenCalled()
   })
 
   it('an echo naming another item is never reported as sent', async () => {

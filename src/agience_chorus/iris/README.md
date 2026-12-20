@@ -19,12 +19,16 @@ Implemented (live):
 | Tool | Description |
 |---|---|
 | `send_email` | Send an email via an Authorizer artifact (Gmail API) |
+| `read_source` | Read a source, a channel the caller already gets, writing each new item into its collection as a message artifact with a link back to it |
+| `connect_begin` | Start connecting a channel the caller already gets as a source: the consent page of the platform's client for a provider, with the app's PKCE challenge |
+| `connect_finish` | Finish connecting a source: exchange the consent's code and write the caller's credential, its authorizer and a source of each kind into their collection |
+| `disconnect` | Disconnect a connected account from any source it reads: revoke its token at the provider, delete its credential, authorizer, sources and their timers, and with `remove_items` what they brought in |
 | `call_mcp_server` | Send one MCP request to an MCP server a person added, through the platform's egress guard; the caller's credential is never sent to it |
 | `use_server_tool` | Run one tool on an MCP server a person added as an artifact, through the same egress guard with the server's own key; a workflow's "Use a server tool" step runs this |
 | `notify_inbound` | Notify the operator about an inbound lead/artifact (contact form, newsletter subscribe, webhook, etc.) |
 | `send_templated_email` | Send a templated transactional email driven by a triggering artifact (autoresponder, welcome, receipt, usage warning, etc.) |
 | `send_message` | Send a message via a registered channel adapter (Telegram, Slack, email). The message is routed through the platform's channel infrastructure |
-| `link_channel` | Link your account on a channel (Slack) to Agience, so the assistant answers you there from what you can read. Give the code the assistant sent you on the channel, and the id and sealed token of the Key you created for it, sealed to iris (Key: agent the channel's assistant, sealed_to iris): only iris opens it. |
+| `link_channel` | Link your account on a channel (Slack or Telegram) to Agience, so the assistant answers you there from what you can read. Give the code the assistant sent you on the channel, and the id and sealed token of the Key you created for it, sealed to iris (Key: agent the channel's assistant, sealed_to iris): only iris opens it. |
 | `get_messages` | Poll a channel adapter for new messages since a given cursor. Returns message list sorted by time |
 | `list_channels` | List registered channel adapters for the current user. Returns available channels and their connection status |
 | `fetch_url` | Fetch content from a URL and return it inline |
@@ -69,6 +73,7 @@ variables, which are `IRIS_` throughout.
 - `MANTLE_URI` — **required**; Base URI of the Mantle backend (defaults to `http://localhost:8081`)
 - `IRIS_AUTHORIZER_ARTIFACT_ID`, `IRIS_AUTHORIZER_WORKSPACE_ID` — the authorizer artifact + workspace
 - `IRIS_NOTIFY_EMAIL` — operator address for inbound notifications
+- `IRIS_PERSONAL_STORE` — set (1) where the Mantle Iris writes to is the person's own store; elsewhere connecting an account and reading a source are refused
 - `MCP_TRANSPORT`, `MCP_HOST`, `MCP_PORT`, `LOG_LEVEL`
 
 Measured from `server.py`; `.well-known/mcp.json` is generated from the same source.

@@ -23,10 +23,15 @@ const SLIP = 'application/vnd.agience.permission-slip+json';
 let feedFails = false;
 vi.mock('../../api/feed', async (real) => ({
   ...(await real<typeof import('../../api/feed')>()),
-  // One read of the feed answers every slip; a slip is read again only when it is answered.
+  // One read of the feed answers every slip; a slip is read again only when it is answered. The node
+  // marks `needs` on a slip that waits on the person: unsigned, naming them as grantor.
   readFeed: async () => {
     if (feedFails) throw new Error('network');
-    return { items: Object.entries(stored).map(([id, a]) => ({ id, content_type: SLIP, ...a })), next: null };
+    const waits = (a: { content: string }) => {
+      const slip = JSON.parse(a.content);
+      return slip.grantor === 'p-1' && !slip.sig && slip.actions?.length ? 'asks your approval' : undefined;
+    };
+    return { items: Object.entries(stored).map(([id, a]) => ({ id, content_type: SLIP, ...a, needs: waits(a) })), next: null };
   },
 }));
 vi.mock('../../api/artifacts', () => ({

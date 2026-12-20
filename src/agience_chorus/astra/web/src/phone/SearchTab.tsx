@@ -5,6 +5,8 @@
 import { useState, type FormEvent } from 'react';
 
 import { searchGlobal } from '../api/search';
+import NoSearchResults from '../components/search/NoSearchResults';
+import { EMPTY_STATE } from '../constants/strings';
 import type { Artifact } from '../context/workspace/workspace.types';
 import FeedItem from './FeedItem';
 import { PHONE } from './TabBar';
@@ -12,12 +14,14 @@ import { PHONE } from './TabBar';
 export default function SearchTab({ onOpen }: { onOpen: (a: Artifact) => void }) {
   const [text, setText] = useState('');
   const [found, setFound] = useState<Artifact[] | null>(null);
+  const [searched, setSearched] = useState('');
   const [asking, setAsking] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
     setAsking(true);
+    setSearched(text);
     try {
       const r = await searchGlobal({ query_text: text });
       setFound((r.artifacts ?? []) as Artifact[]);
@@ -40,11 +44,11 @@ export default function SearchTab({ onOpen }: { onOpen: (a: Artifact) => void })
       </form>
       <main className="flex flex-col gap-2.5 px-3 pb-4" aria-live="polite">
         {asking
-          ? <p className="px-2 py-8 text-center text-[15px]" style={{ color: PHONE.muted }}>Looking…</p>
+          ? <p role="status" className="px-2 py-8 text-center text-[15px] break-words" style={{ color: PHONE.muted }}>{EMPTY_STATE.SEARCHING_FOR(searched)}</p>
           : found === null
             ? null
             : found.length === 0
-              ? <p className="px-2 py-8 text-center text-[15px]" style={{ color: PHONE.muted }}>Nothing found.</p>
+              ? <NoSearchResults query={searched} className="py-8" />
               : found.map((a) => <FeedItem key={a.id} artifact={a} onOpen={onOpen} />)}
       </main>
     </>

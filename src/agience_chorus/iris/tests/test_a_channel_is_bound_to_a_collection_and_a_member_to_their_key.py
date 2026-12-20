@@ -1,4 +1,4 @@
-"""A channel outside Agience is configured by artifacts, not by the adapter's environment (B-9146):
+"""A channel outside Agience is configured by artifacts, not by the adapter's environment:
 a channel binding ties one of its conversations to a collection, and a channel member ties a
 person's account there to the secret holding the grant key they issued, released to the adapter as
 an MCP server's transport secret is, so each member's messages are answered on their own key."""

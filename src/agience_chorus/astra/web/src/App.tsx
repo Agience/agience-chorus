@@ -25,6 +25,7 @@ import { ShortcutsProvider } from './context/shortcuts/ShortcutsProvider';
 import KeyboardShortcutsDialog from './components/modals/KeyboardShortcutsDialog';
 import OriginSessionNotice from './components/auth/OriginSessionNotice';
 import { DialogProvider } from './context/dialog/DialogProvider';
+import RecoveryCodePrompt from './auth/RecoveryCodePrompt';
 
 import { getSetupStatus } from './api/setup';
 
@@ -271,6 +272,7 @@ export default function App() {
               <SessionEndResume />
               <OriginSessionNotice />
               <KeyboardShortcutsDialog />
+              <RecoveryCodePrompt />
               <Suspense fallback={<Spinner />}>
                 <AppRoutes />
               </Suspense>

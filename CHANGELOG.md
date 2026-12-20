@@ -5,6 +5,28 @@ All notable changes to `agience-chorus` are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-12-20
+
+### Added
+
+- An open Telegram or Slack group whose binding names an answer key now answers each message in its thread: it looks up the message's words in the binding's public collections on that key alone, whoever asked, and quotes what it found with the title and id of each source, or says it does not know. The message is only ever a search, so nothing it asks for is done.
+- A Telegram or Slack binding can name an outbox: each update in it is posted to the group by the bot itself, once, and a restart posts nothing twice. An update reaches the outbox only when the operator approves the Inbox item that proposes it.
+- Iris can hold a Telegram group or chat in Agience, as it does a Slack conversation: the bot reads messages through the Bot API and posts an agent's reply in answer to the message it replies to. A group can be bound as open: a message from someone with no linked account is kept in the group's collection, marked as outside text with who sent it, written on a key that can only add there. Each poster in an open group is held to a size cap, a rate limit and no repeated text. The bot token is a sealed credential released for the Bot API only and is kept out of the logs.
+- A grant request waiting on a person who administers its resource now shows in the Inbox under Needs you, with Approve and Decline in place. Approve proves the grant it writes in the person's Origin session and sends the proof with it; Decline refuses it. Only requests Mantle lists for the person are shown.
+- Where a node keeps each person's key in their own custody, a new passkey whose secret opens nothing yet asks once for the person's recovery code, opens the key with it, and wraps the key under the new passkey too, so it opens the key from then on. A code of the wrong length is refused plainly, a wrong code says so and can be tried again, and skipping leaves the key closed.
+- Where a node keeps each person's key in their own custody and one secret alone opens it, the app makes a recovery code at sign-in, shows it once until the person confirms they saved it, and wraps the key under it too. The code is kept nowhere in the browser; a person whose key two secrets already open is not asked.
+
+### Changed
+
+- Local development reaches Origin at its own address (`http://localhost:8080`), as a deployment does; the dev server proxies nothing. Origin's `FACET_URI` names the dev server, so Origin answers it cross-origin.
+- A work item's queue takes P0 before P4, then the oldest, lets a claimer narrow a claim to one role, and holds a claim an hour from its last renewal. Its priority is one of P0 to P4.
+- Where a node keeps each person's key in their own custody, the app opens it for the sign-in it is used in and names no holder: the node serves the key to that sign-in alone, and signing out closes it.
+- A job approved at Origin (a timer, a run) gets its own key at the node that runs it, opening only what it reaches. On the hosted node the app first asks once whether the server may hold that key until the job ends; without that, the job is not armed or run.
+
+### Fixed
+
+- In local development the dev server sends Origin's job-grant, key, slip and approvals pages to Origin, so arming a timer or opening a key opens Origin's page, not an empty app route.
+
 ## [0.5.10] - 2026-12-18
 
 ### Fixed

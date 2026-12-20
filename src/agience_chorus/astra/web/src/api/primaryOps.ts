@@ -5,7 +5,7 @@
  */
 import type { Artifact } from '@/context/workspace/workspace.types';
 import type { ConfirmContextValue } from '@/context/dialog/types';
-import { confirmRunNow } from '@/components/common/confirmRun';
+import { confirmHostedJob, confirmRunNow } from '@/components/common/confirmRun';
 import { safeParseArtifactContext } from '@/utils/artifactContext';
 import { runWorkflowNow } from './runNow';
 
@@ -14,5 +14,5 @@ type Run = (artifact: Artifact, dialog: ConfirmContextValue) => Promise<{ conten
 export const PRIMARY_OPS: Record<string, Run> = {
   // A workflow runs once, now, on the one-run approval at Origin (`runWorkflowNow`).
   run: (artifact, dialog) => runWorkflowNow(String(artifact.id), safeParseArtifactContext(artifact.context) as Record<string, unknown>,
-    (titles) => confirmRunNow(dialog, titles)),
+    (titles) => confirmRunNow(dialog, titles), () => confirmHostedJob(dialog)),
 };

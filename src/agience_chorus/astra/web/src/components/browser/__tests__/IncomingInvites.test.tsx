@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // session, at the path the invite's type names.
 const incomingMock = vi.fn();
 const actMock = vi.fn();
-vi.mock('@/api/inviteArtifacts', () => ({
+vi.mock('@/api/invites', () => ({
   offeredInvites: (...a: unknown[]) => incomingMock(...a),
   actOnInvite: (...a: unknown[]) => actMock(...a),
 }));
@@ -104,13 +104,13 @@ describe('waitForAccess', () => {
   it('opens as soon as the store lets the person read it', async () => {
     const read = vi.fn().mockRejectedValueOnce(new Error('403')).mockRejectedValueOnce(new Error('403'))
       .mockResolvedValue({ id: 'W' });
-    await expect(waitForAccess('W', 20000, 1000, read, noSleep)).resolves.toBe(true);
+    await expect(waitForAccess('W', 20000, 1000, read, noSleep)).resolves.toEqual({ id: 'W' });
     expect(read).toHaveBeenCalledTimes(3);
   });
 
   it('gives up after the wait, without throwing', async () => {
     const read = vi.fn().mockRejectedValue(new Error('403'));
-    await expect(waitForAccess('W', 5000, 1000, read, noSleep)).resolves.toBe(false);
+    await expect(waitForAccess('W', 5000, 1000, read, noSleep)).resolves.toBeNull();
     expect(read).toHaveBeenCalledTimes(5);
   });
 });

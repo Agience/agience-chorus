@@ -27,12 +27,12 @@ import { describeRefusals, holdStepGrants } from '@/api/stepGrants';
 import { toast } from 'sonner';
 import { getArtifact, invokeWithContext, listLinks } from '@/api/artifacts';
 import { listRoles } from '@/api/collections';
-import { itemTitle, reachTitles } from '@/api/itemTitles';
+import { itemTitle } from '@/api/itemTitles';
 import { runWorkflowNow, RunNotConfirmed } from '@/api/runNow';
-import ReachList from '@/components/common/ReachList';
-import { confirmRunNow } from '@/components/common/confirmRun';
+import { confirmArmTimer, confirmHostedJob, confirmRunNow } from '@/components/common/confirmRun';
+import { armTimer, TimerNotArmed } from '@/api/armTimer';
 import { mergeViewContext } from './mergeViewContext';
-import { notIn, textEntries, unique } from '@/display-state/lists';
+import { textEntries, unique } from '@/display-state/lists';
 import { getContentType } from '@/registry/content-types';
 
 /** The document every view runs in: `public/view-host.html`, with its own CSP at the edge. */
@@ -495,11 +495,8 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         return;
       }
 
-      // Timers run on a job grant the person approves at Origin:
-      // over what the timer reaches and nothing else, never its workspace. The host shows
-      // that list, opens Origin's page on the person's click, and hands Lumen the grant's id; no
-      // key is issued and none passes through here. Once armed, the grant's own delegation opens
-      // the person's key for the items it lists, and for nothing else.
+      // Timers run on a job grant the person approves at Origin, over what the timer reaches and
+      // nothing else (`api/armTimer`).
       case 'arm_timer': {
         if (!confirmDialog) {
           sendError(req.id, -32000, 'arm_timer needs the host confirmation dialog');
@@ -513,86 +510,13 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         const title = typeof ctx.title === 'string' && ctx.title ? ctx.title : 'Timer';
         credentialRequestPending.current = true;
         try {
-          // Before arming, nothing opens the person's key for Lumen: Lumen names
-          // what it needs to read, and the host reads it here, in the person's own session.
-          // Only the timer's own chain is read (the timer, its target, the transforms its steps
-          // name), each found here from what was read before, and only the field Lumen parses
-          // (`timer`, `run`): a need for anything else reads nothing and arms nothing.
-          const timerKey = String(artifact.id ?? '');
-          const contexts: Record<string, Record<string, unknown>> = {};
-          const chain = (): Set<string> => {
-            const ids = new Set<string>([timerKey]);
-            const spec = (contexts[timerKey]?.timer ?? {}) as { target?: { artifact_id?: unknown } };
-            const target = spec.target?.artifact_id;
-            if (typeof target === 'string' && target) {
-              ids.add(target);
-              const steps = ((contexts[target]?.run ?? {}) as { steps?: unknown }).steps;
-              for (const step of Array.isArray(steps) ? steps : []) {
-                const s = (step ?? {}) as { transform_id?: unknown; operator_id?: unknown };
-                if (typeof s.transform_id === 'string' && s.transform_id && !s.operator_id) ids.add(s.transform_id);
-              }
-            }
-            return ids;
-          };
-          let reach: { resources?: unknown; error?: unknown; need?: unknown } = {};
-          for (let round = 0; round < 4; round++) {
-            const target = ((contexts[timerKey]?.timer ?? {}) as { target?: { artifact_id?: unknown } }).target?.artifact_id;
-            const links = typeof target === 'string' && target ? await listLinks(target).catch(() => ({})) : {};
-            const answer = await proxyToolCall('timer_reach', { timer_id: artifact.id, contexts, links }, 'lumen');
-            reach = JSON.parse(answer.content?.[0]?.text ?? '{}') as typeof reach;
-            const need = notIn(textEntries(reach.need), Object.keys(contexts));
-            if (need.length === 0) break;
-            const allowed = chain();
-            const outside = need.find((id) => !allowed.has(id));
-            if (outside) {
-              reach = { error: `Lumen asked to read ${outside}, which this timer does not run; nothing was granted` };
-              break;
-            }
-            for (const id of need) {
-              const doc = id === timerKey ? artifact : await getArtifact(id);
-              const ctxOf = safeParseArtifactContext(doc.context) as Record<string, unknown>;
-              // A run block where the runner finds it: on the card, or under `transform` or `order`.
-              const nested = (k: string) => ((ctxOf[k] ?? {}) as { run?: unknown }).run;
-              contexts[id] = id === timerKey ? { timer: ctxOf.timer }
-                : { run: ctxOf.run ?? nested('transform') ?? nested('order') };
-            }
-          }
-          const resources = textEntries(reach.resources);
-          const timerId = String(artifact.id ?? '');
-          if (!timerId || !resources.includes(timerId)) {
-            sendError(req.id, -32000, `Arming failed: ${typeof reach.error === 'string' ? reach.error
-              : 'Lumen could not say what this timer reaches'}`);
-            return;
-          }
-          const titles = await reachTitles(resources, { [timerId]: title });
-          const approved = await confirmDialog.confirm({
-            title: 'Arm this timer?',
-            description: 'It will run on its schedule as you, reading, writing and running operations in '
-              + 'these items and what they contain, and nowhere else, until you disarm it. You approve it '
-              + 'at Origin, in the window that opens next.',
-            customContent: <ReachList titles={titles} />,
-            confirmLabel: 'Continue at Origin',
-            tone: 'warn',
-          });
-          if (!approved) {
-            sendError(req.id, -32000, 'You did not arm the timer');
-            return;
-          }
-          const { approveTimerAtOrigin } = await import('@/api/jobGrants');
-          const grantId = await approveTimerAtOrigin(timerId, resources, title);
-          const armedAnswer = await proxyToolCall('arm_timer', { timer_id: timerId, job_grant: grantId }, 'lumen');
-          const text = armedAnswer.content?.[0]?.text ?? '{}';
-          const armed = JSON.parse(text) as { armed?: boolean; error?: string };
-          if (!armed.armed) {
-            sendError(req.id, -32000, `Arming failed: ${armed.error ?? 'Lumen did not arm it'}. The job grant `
-              + 'you approved can be stopped from Origin\'s Passkeys page.');
-            return;
-          }
+          const { grantId, resources } = await armTimer(artifact, title, (titles) => confirmArmTimer(confirmDialog, titles),
+            () => confirmHostedJob(confirmDialog));
           sendResponse(req.id, {
             content: [{ type: 'text', text: JSON.stringify({ job_grant: grantId, resources }) }],
           });
         } catch (e) {
-          sendError(req.id, -32000, `Arming failed: ${readableError(e)}`);
+          sendError(req.id, -32000, e instanceof TimerNotArmed ? e.message : `Arming failed: ${readableError(e)}`);
         } finally {
           credentialRequestPending.current = false;
         }
@@ -755,7 +679,7 @@ const McpAppHost = forwardRef<McpAppHostHandle, McpAppHostProps>(function McpApp
         credentialRequestPending.current = true;
         try {
           const result = await runWorkflowNow(String(artifact.id ?? ''), ctxArg as Record<string, unknown>,
-            (titles) => confirmRunNow(confirmDialog, titles));
+            (titles) => confirmRunNow(confirmDialog, titles), () => confirmHostedJob(confirmDialog));
           sendResponse(req.id, result);
         } catch (e) {
           sendError(req.id, -32000, e instanceof RunNotConfirmed ? e.message : `Running failed: ${readableError(e)}`);

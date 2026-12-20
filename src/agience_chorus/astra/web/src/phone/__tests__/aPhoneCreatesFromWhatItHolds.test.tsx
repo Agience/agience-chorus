@@ -16,7 +16,7 @@ vi.mock('../../hooks/useWorkspaces', () => ({
 }));
 vi.mock('../../registry/viewer-map', () => ({ defaultFactory: async () => ({ default: () => <p>viewer</p> }) }));
 vi.mock('../../registry/content-types', () => {
-  const note = { id: 'note', content_type: 'text/markdown', label: 'Note', color: '#1D4ED8', icon: () => null };
+  const note = { id: 'note', content_type: 'text/markdown', label: 'Note', color: '#1D4ED8', icon: () => null, everyday: true };
   return { getCreatableTypes: () => [note], getSearchableTypes: () => [note], getContentType: () => note };
 });
 
@@ -56,8 +56,9 @@ describe('a phone creates from what it holds', () => {
 
   it('makes an artifact of a type it may make, and opens it', async () => {
     openCreate();
-    fireEvent.click(screen.getByRole('button', { name: 'Note' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Note' }));
     await waitFor(() => expect(createArtifact).toHaveBeenCalledWith({ content_type: 'text/markdown', content: '' }));
     expect(await screen.findByRole('dialog', { name: 'Note 1' })).toBeTruthy();
   });
+
 });

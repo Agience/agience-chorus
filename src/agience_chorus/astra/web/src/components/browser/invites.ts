@@ -6,22 +6,21 @@ import { getArtifact } from '@/api/artifacts';
 export const JOIN_WAIT_MS = 20000;
 export const JOIN_POLL_MS = 1000;
 
-/** Wait until the store lets this person read `resourceId`: true once it does, false if it has not
- *  within `waitMs`. Any refusal or error before then is taken as "not yet". */
+/** Wait until the store lets this person read `resourceId`: what it read once it does, null if it
+ *  has not within `waitMs`. Any refusal or error before then is taken as "not yet". */
 export async function waitForAccess(resourceId: string, waitMs = JOIN_WAIT_MS, pollMs = JOIN_POLL_MS,
                                     read: (id: string) => Promise<unknown> = getArtifact,
                                     sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)))
-  : Promise<boolean> {
+  : Promise<unknown> {
   const tries = Math.max(1, Math.ceil(waitMs / pollMs));
   for (let i = 0; i < tries; i += 1) {
     try {
-      await read(resourceId);
-      return true;
+      return await read(resourceId);
     } catch {
       if (i < tries - 1) await sleep(pollMs);
     }
   }
-  return false;
+  return null;
 }
 
 /** Open a shared item by its address; a full load, so the workspace list includes it. */

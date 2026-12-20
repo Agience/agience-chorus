@@ -29,6 +29,8 @@ export interface RawTypeJson {
   description?: string;
   not_for?: string[];
   context_schema?: Record<string, Record<string, unknown>>;
+  /** Who the type's artifacts are for: `person` or `platform`. */
+  audience?: string;
 }
 
 /**
@@ -57,6 +59,26 @@ export interface RecordConfig {
   objects?: RecordFieldConfig[];
 }
 
+/** One kind of a type a person may connect: its label, the provider whose consent it needs, and the
+ *  scopes it reads. */
+export interface ConnectKind {
+  kind: string;
+  label: string;
+  provider: string;
+  scopes: string[];
+}
+
+/** A provider whose consent a connect needs, by the name a person knows it by. */
+export interface ConnectProvider {
+  label: string;
+}
+
+/** A type's `ui.connect`: the kinds a person may connect and the providers they need. */
+export interface ConnectSpec {
+  kinds: ConnectKind[];
+  providers: Record<string, ConnectProvider>;
+}
+
 export interface RawPresentationJson {
   /** Optional stable identifier override. Derived from MIME if omitted. */
   id?: string;
@@ -71,6 +93,9 @@ export interface RawPresentationJson {
   default_state?: string;
   is_container?: boolean;
   creatable?: boolean;
+  everyday?: boolean;
+  /** What of the type a person may connect: its kinds and the providers whose consent they need. */
+  connect?: ConnectSpec;
   open_action?: string | null;
   /** The type's first action: what leads an artifact's action bar, and the op that runs it. */
   primary?: { label: string; op: string } | null;
@@ -149,6 +174,12 @@ export interface ResolvedContentType {
   default_state: string;
   is_container: boolean;
   creatable: boolean;
+  /** Whether the type is one a person makes most (`ui.everyday`). */
+  everyday?: boolean;
+  /** What of the type a person may connect (`ui.connect`). */
+  connect?: ConnectSpec;
+  /** Who the type's artifacts are for (`audience`): `platform` when the platform holds them. */
+  audience?: string;
   /** Action to take when artifact is opened (e.g. "palette"). Null = default window. */
   open_action: string | null;
   /** The type's first action: what leads an artifact's action bar, and the op that runs it. */
@@ -392,7 +423,7 @@ function resolveFrontendImplementations(
   }));
 }
 
-function buildDefinitions(typesRoots: string[]): ResolvedContentType[] {
+export function buildDefinitions(typesRoots: string[]): ResolvedContentType[] {
   const raw = new Map<string, ScannedContentType>();
 
   // Core primitives only (a single root: package/types). Cross-root overrides
@@ -422,7 +453,8 @@ function buildDefinitions(typesRoots: string[]): ResolvedContentType[] {
       extensions: (m.extensions as string[]) ?? [],
       not_for: m.not_for ?? [],
       description: (m.description as string) ?? '',
-      label: (m.label as string) ?? deriveTypeLabel(contentType),
+      // A type's name is its own: a parent's label would name every child the same.
+      label: raw.get(contentType)?.label ?? deriveTypeLabel(contentType),
       icon: (m.icon as string) ?? 'file',
       color: (m.color as string) ?? '#9ca3af',
       badge_class: (m.badge_class as string) ?? '',
@@ -433,6 +465,9 @@ function buildDefinitions(typesRoots: string[]): ResolvedContentType[] {
       default_state: (m.default_state as string) ?? 'view',
       is_container: Boolean(m.is_container),
       creatable: Boolean(m.creatable),
+      ...(m.everyday ? { everyday: true } : {}),
+      ...(m.connect && typeof m.connect === 'object' ? { connect: m.connect } : {}),
+      ...(typeof m.audience === 'string' ? { audience: m.audience } : {}),
       open_action: (m.open_action as string | null | undefined) ?? null,
       primary: primaryOf(m.primary),
       resource_uri: (m.resource_uri as string | null | undefined) ?? null,

@@ -1,6 +1,6 @@
 /**
- * The sign-in code is exchanged at Origin's `/auth/token` (`postForm`). In local development
- * Origin is reached through the dev server (`originUri: '/'`), so the address stays on this host.
+ * The sign-in code is exchanged at Origin's `/auth/token` (`postForm`). An `originUri` of `/`
+ * names this host, so the address stays on it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 

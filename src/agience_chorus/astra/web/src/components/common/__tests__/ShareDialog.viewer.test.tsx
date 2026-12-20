@@ -13,6 +13,16 @@ const { ROLES } = vi.hoisted(() => ({ ROLES: [
   { name: 'viewer', actions: ['read'] }, { name: 'contributor', actions: ['create', 'read'] },
   { name: 'admin', actions: ['create', 'read', 'update', 'delete', 'evict', 'invoke', 'add', 'share', 'admin'] },
 ] }));
+// A share goes to a person record: a new address makes one, and the share to it is the invite.
+vi.mock('@/api/people', async () => {
+  const c = await import('@/api/collections');
+  return {
+    findPeople: async () => [],
+    personFromEmail: async (e: string) => ({ id: `p-${e}`, name: e }),
+    shareToPerson: async (rid: string, p: { name: string }, input: Record<string, unknown>) =>
+      [await c.createGrant(rid, { ...input, grantee_type: 'invite', target_entity: p.name, target_entity_type: 'email' })],
+  };
+});
 vi.mock('@/api/collections', async (orig) => ({
   ...(await orig<typeof import('@/api/collections')>()),
   listRoles: async () => ROLES,
@@ -51,7 +61,7 @@ describe('ShareDialog for someone who may not share', () => {
     listGrantsImpl = async () => { throw Object.assign(new Error('forbidden'), { response: { status: 403 } }); };
     renderShare();
     await waitFor(() => expect(screen.getByTestId('invite-not-permitted')).toBeTruthy());
-    expect((screen.getByPlaceholderText('name@example.com') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByPlaceholderText('Name or email') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByText('Send invite') as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -60,6 +70,6 @@ describe('ShareDialog for someone who may not share', () => {
     renderShare();
     await waitFor(() => expect(listGrantsCalls).toBeGreaterThan(0));
     expect(screen.queryByTestId('invite-not-permitted')).toBeNull();
-    expect((screen.getByPlaceholderText('name@example.com') as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByPlaceholderText('Name or email') as HTMLInputElement).disabled).toBe(false);
   });
 });

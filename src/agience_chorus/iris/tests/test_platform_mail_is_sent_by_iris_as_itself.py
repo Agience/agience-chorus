@@ -118,7 +118,7 @@ def test_a_platform_service_has_iris_send_as_itself_with_secrets_sealed_to_it(wo
     assert json.loads(resp.body)["status"] == "sent"
 
     asked = next(c for c in world.calls if c[1].endswith("/internal/system-delegation"))
-    assert asked[2]["Authorization"] == "Bearer iris-signed" and asked[3] == {"purpose": "platform-mail"}
+    assert asked[2]["Authorization"] == "Bearer iris-signed" and asked[3] == {"purpose": "platform-credential"}
     mantle = [c for c in world.calls if "/artifacts/" in c[1]]
     assert {c[2]["Authorization"] for c in mantle} == {f"Bearer {world.delegation}"}
     uses = [c for c in mantle if c[1].endswith("/use")]

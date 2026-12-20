@@ -9,6 +9,11 @@ import { forgetKeptMembers } from '@/components/common/keptMembers';
 // test limit, so a wait that never settles still fails with its own message.
 configure({ asyncUtilTimeout: 3000 });
 
+// Command lists (the create list, the command palette) scroll the chosen item into view and size
+// themselves with a ResizeObserver; jsdom has neither. Suites that run without a DOM have no Element.
+if (typeof Element !== 'undefined') Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+
 // Reset DOM between tests to avoid cross-test pollution.
 afterEach(() => {
   cleanup();

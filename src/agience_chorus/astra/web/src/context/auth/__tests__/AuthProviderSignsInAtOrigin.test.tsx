@@ -1,7 +1,6 @@
 /**
- * Signing in goes to Origin's `/auth/authorize`. Local development reaches Origin through the dev
- * server (`originUri: '/'`), so the address must stay on this host: `//auth/authorize` would name
- * a host called "auth".
+ * Signing in goes to Origin's `/auth/authorize`. An `originUri` of `/` names this host, so the
+ * address must stay on it: `//auth/authorize` would name a host called "auth".
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, waitFor } from '@testing-library/react'

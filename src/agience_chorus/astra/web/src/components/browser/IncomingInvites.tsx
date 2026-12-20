@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
-import { actOnInvite, offeredInvites, type OfferedInvite } from '@/api/inviteArtifacts';
+import { actOnInvite, offeredInvites, type OfferedInvite } from '@/api/invites';
 import { listRoles, roleNamed, type Role } from '@/api/collections';
 import { openShared, waitForAccess } from './invites';
 import { formatDay } from '@/utils/dates';

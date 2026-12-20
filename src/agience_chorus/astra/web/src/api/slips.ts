@@ -11,7 +11,7 @@
  * `slip.revoke`).
  */
 import { askOrigin } from './jobGrants';
-import { readArtifactVersion, updateArtifactAtVersion } from './artifacts';
+import { getArtifact, readArtifactVersion, updateArtifactAtVersion } from './artifacts';
 
 export const SLIP_CONTENT_TYPE = 'application/vnd.agience.permission-slip+json';
 
@@ -72,22 +72,55 @@ function words(v: unknown): string {
   return Array.isArray(v) ? v.join(', ') : String(v ?? '');
 }
 
-/** What a stored slip allows, in one sentence a person reads before signing it. */
-export function slipTerms(content: string): string {
+const two = (n: number) => String(n).padStart(2, '0');
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** `iso` as the person reads it, in their own zone: 'today at 14:30', 'tomorrow at 02:48', or
+ *  '18 Dec 2026 at 02:48'; a value that is no time is said as it is. */
+export function whenWords(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const time = `${two(at.getHours())}:${two(at.getMinutes())}`;
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(at) - day(now)) / 86_400_000);
+  if (days === 0) return `today at ${time}`;
+  if (days === 1) return `tomorrow at ${time}`;
+  return `${at.getDate()} ${MONTHS[at.getMonth()]} ${at.getFullYear()} at ${time}`;
+}
+
+/** The titles of the artifacts a stored slip is on, by id, as far as the person can read them. */
+export async function slipNames(content: string): Promise<Record<string, string>> {
+  let on: unknown;
+  try { on = (JSON.parse(content) as Slip).on; } catch { return {}; }
+  const ids = (Array.isArray(on) ? on : [on]).map((v) => String(v ?? '')).filter(Boolean);
+  const named = await Promise.all(ids.map(async (id) => {
+    try {
+      const a = await getArtifact(id);
+      const ctx = JSON.parse(a.context || '{}') as { title?: unknown };
+      return [id, String(ctx.title || a.name || '')] as const;
+    } catch { return [id, ''] as const; }
+  }));
+  return Object.fromEntries(named.filter(([, title]) => title));
+}
+
+/** What a stored slip allows, in one sentence a person reads before signing it: the artifacts it is
+ *  on by their titles where `names` has them, its end in the person's own time, and its uses. */
+export function slipTerms(content: string, names: Record<string, string> = {}, now: Date = new Date()): string {
   let slip: Slip = {};
   try {
     slip = JSON.parse(content) as Slip;
   } catch {
     return 'This slip cannot be read.';
   }
-  const until = slip.until ? ` until ${String(slip.until)}` : '';
-  const uses = slip.uses ? `, at most ${String(slip.uses)} times` : '';
+  const until = slip.until ? ` until ${whenWords(String(slip.until), now)}` : '';
+  const uses = slip.uses === 1 ? ', once' : slip.uses ? `, at most ${String(slip.uses)} times` : '';
+  const on = (Array.isArray(slip.on) ? slip.on : slip.on ? [slip.on] : []).map((id) => names[String(id)] || String(id));
   const op = (slip.does as { op?: unknown } | undefined)?.op;
   if (slip.revokes) return `It ends the slip ${String(slip.revokes).slice(0, 12)} and every slip handed on from it.`;
   if (!words(slip.actions) && op) return `It declines ${words(slip.grantee) || 'no one named'}'s ${String(op)} on ${words(slip.on)}.`;
   const what = op ? `, for ${String(op)}` : '';
   return `It lets ${words(slip.grantee) || 'no one named'} ${words(slip.actions) || 'do nothing named'} `
-    + `on ${words(slip.on) || 'nothing named'}${what}${until}${uses}.`;
+    + `on ${words(on) || 'nothing named'}${what}${until}${uses}.`;
 }
 
 function b64url(text: string): string {

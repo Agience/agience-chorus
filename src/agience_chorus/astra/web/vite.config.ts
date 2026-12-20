@@ -17,11 +17,6 @@ function firstExisting(paths: Array<string | undefined>): string | undefined {
   return paths.find((p): p is string => !!p && existsSync(p))
 }
 
-// Where the dev proxy sends what it takes. These are the ports `agience.py start` serves on, not
-// the 8081 that mantle and crystal each declare as their own developer default — that port serves
-// nothing under this installer.
-const DEV_ORIGIN = process.env.VITE_DEV_ORIGIN ?? 'http://127.0.0.1:8080'
-
 // The footer shows the platform release this build is for and the agience-chorus commit it was
 // built from, both as they appear on GitHub.
 // `plugins/build-info.ts` is the one place either is read; `package.json`'s
@@ -133,35 +128,8 @@ export default defineConfig({
   server: {
     host: true,  // bind to 0.0.0.0 so home.agience.ai (→ 127.0.0.1) is reachable
 
-    // ⭐ ORIGIN IS REACHED THROUGH THE DEV SERVER, SAME-ORIGIN. `public/config.js` sets
-    // `originUri: '/'` for local development, so the web app's calls to Origin, and Origin's own
-    // pages (sign-in, passkeys, the account page) with the assets they load from `/web/`, all go
-    // through this proxy, and Origin's session cookie lands on this host. Deployed, Origin has a
-    // host of its own (`origin.<base>`), and the app's host serves none of these paths.
-    //
-    // ⛔ EVERY KEY IS A REGEX, AND THE ANCHORS ARE LOAD-BEARING. A plain string key is a PREFIX
-    // match, so `'/setup'` would also capture the SPA's own `/setup` route and hand it to Origin.
-    // The web app keeps `/setup`, `/auth/callback` (where Origin returns its sign-in code to this
-    // app), `/reset-password` and `/verify-email`; `/login` is Origin's sign-in page, and the web
-    // app's own sign-in route is reached by in-app navigation.
-    //
-    // ⚠ `/auth/authorizer/*` IS NOT EXCEPTED HERE, and must not be. Facet's own client decides that
-    // split before the request leaves the browser (`src/api/api.ts:isOriginAuthPath`), so such a
-    // call is already addressed elsewhere.
-    proxy: {
-      '^/auth/(?!callback(?:$|[/?]))': { target: DEV_ORIGIN, changeOrigin: true },
-      '^/setup/': { target: DEV_ORIGIN, changeOrigin: true },
-      // Both services serve `/system/*`; Mantle's half is reached at Mantle's own address
-      // (`onMantle` in `api.ts`), so anything at this host's root is Origin's.
-      '^/system/': { target: DEV_ORIGIN, changeOrigin: true },
-      '^/\\.well-known/':{ target: DEV_ORIGIN, changeOrigin: true },
-      '^/version$': { target: DEV_ORIGIN, changeOrigin: true },
-      // Origin's own pages and their assets.
-      '^/web/': { target: DEV_ORIGIN, changeOrigin: true },
-      '^/(?:login|passkey|account|logout)(?:$|[/?])': { target: DEV_ORIGIN, changeOrigin: true },
-      // No `/api` rule: Mantle is reached at its own address (`public/config.js`), deployed and
-      // here alike, and answers this origin cross-origin (`MANTLE_CORS_ORIGINS`; review 7, F1).
-    },
+    // The dev server proxies nothing: the app reaches Origin, Mantle and Crystal at their own
+    // addresses (`public/config.js`), here as deployed.
 
     watch: {
       // Ignore common directories that shouldn't trigger reloads

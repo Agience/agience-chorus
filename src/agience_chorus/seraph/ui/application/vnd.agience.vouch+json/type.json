@@ -1,0 +1,43 @@
+{
+  "content_type": "application/vnd.agience.vouch+json",
+  "version": 1,
+  "inherits": [
+    "application/json"
+  ],
+  "description": "A vouch: a person says they know another person is real, signed with their own passkey. It gives trust distance and never grants anything.",
+  "context_schema": {
+    "title": "string — what the vouch is",
+    "how": "string — met, worked-with or through-someone",
+    "asserted_by": "string — the voucher",
+    "statement": "object — the signed vouch"
+  },
+  "ui": {
+    "label": "Vouch",
+    "icon": "shield",
+    "color": "#0e7490",
+    "badge_class": "bg-cyan-100 text-cyan-800",
+    "tile_class": "",
+    "modes": [
+      "floating",
+      "preview"
+    ],
+    "states": [
+      "view"
+    ],
+    "default_mode": "floating",
+    "default_state": "view",
+    "is_container": false,
+    "creatable": false,
+    "description": "Someone you know, vouched for with your passkey.",
+    "resource_uri": "ui://astra/vnd.agience.record.html",
+    "resource_server": "astra",
+    "record": {
+      "titlePath": "title",
+      "subtitlePath": "how",
+      "fields": [
+        { "path": "how", "label": "How they know them", "editable": false },
+        { "path": "asserted_by", "label": "Vouched by", "editable": false }
+      ]
+    }
+  }
+}

@@ -29,26 +29,27 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
   const workspaceId = resourceId || legacyId || '';
   // The visible labels name their boxes for a screen reader.
   const emailId = useId(), linkId = useId();
-  const { item, parentNames, workspaceName, email, setEmail, roles, role, setRole, sending, inviteError, sentTo, pendingTo, resendOf, routeMismatch, preview, routeId, grants, fresh, busy, choosingRole, setChoosingRole, user, reader, deepLink, handleCopyLink, handleRevoke, handleChange, handleResend, cancelPending, handleInvite, handleConfirm, mayNotShare, members, declined } = useShareState(open, workspaceId);
+  const { people, pickPerson, item, parentNames, workspaceName, email, setEmail, roles, role, setRole, sending, inviteError, sentTo, pendingTo, resendOf, routeMismatch, preview, routeId, grants, fresh, busy, choosingRole, setChoosingRole, user, reader, deepLink, handleCopyLink, handleRevoke, handleChange, handleResend, cancelPending, handleInvite, handleConfirm, mayNotShare, members, declined } = useShareState(open, workspaceId);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Share {workspaceName || (item === 'missing' ? 'this artifact' : '…')}</DialogTitle>
-          <DialogDescription>Invite someone by email or copy a link.</DialogDescription>
+          <DialogDescription>Pick someone from your people, invite an address, or copy a link.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           <div className="space-y-3">
-            <label htmlFor={emailId} className="text-sm font-medium text-gray-700">Invite by email</label>
+            <label htmlFor={emailId} className="text-sm font-medium text-gray-700">Share with</label>
             <div className="flex gap-2">
               <input
                 id={emailId}
-                type="email"
+                type="text"
+                autoComplete="off"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
+                placeholder="Name or email"
                 disabled={mayNotShare}
                 className="flex-1 min-w-0 px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-gray-900"
                 onKeyDown={(e) => e.key === 'Enter' && handleInvite()}
@@ -65,6 +66,19 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
                 ))}
               </select>
             </div>
+            {people.length > 0 && (
+              <ul aria-label="People" className="divide-y rounded-md border border-gray-200">
+                {people.map((p) => (
+                  <li key={p.id}>
+                    <button type="button" data-testid="share-person" onClick={() => pickPerson(p)}
+                            disabled={mayNotShare || !role}
+                            className="w-full px-3 py-2 text-left text-sm hover:bg-gray-50 disabled:opacity-50">
+                      {p.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {/* Every role offered, each with its one-line meaning; the chosen one stands out. */}
             {roles.length > 0 && (
               <ul className="space-y-0.5 text-xs" data-testid="share-role-hints">
@@ -85,7 +99,7 @@ export function ShareDialog({ open, onOpenChange, resourceId, workspaceId: legac
             )}
             <button
               onClick={handleInvite}
-              disabled={mayNotShare || sending || !email.trim() || !role}
+              disabled={mayNotShare || sending || !email.includes('@') || !role}
               className="w-full bg-gray-900 text-white py-2 px-4 rounded-md hover:bg-gray-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               {sending ? 'Sending...' : 'Send invite'}

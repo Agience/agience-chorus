@@ -52,18 +52,15 @@
       favicon: '/favicon.png',
     };
   } else {
-    // Local dev: `npm run dev` on :5173. Origin is reached THROUGH the dev server's proxy
-    // (`vite.config.ts` -> `server.proxy`), same-origin, so its sign-in page is the dev server's.
-    //
-    // Mantle is reached at its own address, never through this app's host: deployed, my.agience.ai
-    // no longer proxies `/api` to Mantle (review 7, F1), and Mantle answers the web app's origin
-    // cross-origin (`MANTLE_CORS_ORIGINS`, defaulting to `FACET_URI`, which is this dev server).
+    // Local dev: `npm run dev` on :5173. Every service is reached at its own address, as deployed:
+    // Origin answers this dev server cross-origin (`FACET_URI`, which Origin's CORS list derives
+    // from), and Mantle likewise (`MANTLE_CORS_ORIGINS`, defaulting to `FACET_URI`).
     //
     // ⚠ CRYSTAL IS DELIBERATELY NOT PROXIED. An op call fails at its own address instead of being
     // quietly rerouted somewhere that would answer with the wrong thing — see the note above about
     // a derived URI.
     config = {
-      originUri: '/',
+      originUri: 'http://localhost:8080',
       mantleUri: 'http://localhost:8082',
       crystalUri: 'http://localhost:8085',
       clientId: CLIENT_ID,

@@ -351,7 +351,7 @@ export async function postForm<T>(
   body: URLSearchParams
 ): Promise<T> {
   const baseUri = isOriginAuthPath(url) ? ORIGIN_URI : MANTLE_URI;
-  // `originUri` is `/` in local development (Origin through the dev server): no doubled slash.
+  // A base that ends in a slash gives no doubled slash.
   const res = await fetch(`${baseUri.replace(/\/+$/, '')}${url}`, {
     method: 'POST',
     headers: {

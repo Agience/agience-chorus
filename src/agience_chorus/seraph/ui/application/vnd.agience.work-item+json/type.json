@@ -4,21 +4,50 @@
   "inherits": [
     "application/json"
   ],
-  "description": "Agience Work item: one piece of work on a queue. Put it in the collection an Agent works and the agent claims it, holds it under a lease, and settles it done or failed. Its state is its place on the queue: pending while it waits, claimed while an agent holds it, done once settled. A failed item goes back to pending.",
+  "description": "Agience Work item: one piece of work on a queue. Its states are its workflow's: this type's own is the queue (pending while it waits, claimed while an agent holds it, done once settled; a failed item goes back to pending), and a team with its own process extends this type with a workflow of its own. Its queue takes P0 before P4, then the oldest, lets a claimer narrow its claim to one role, and holds a claim an hour from its last renewal. Its holder is whoever claimed it, stamped by Mantle; nobody writes it by hand.",
   "workflow": {
     "field": "state",
     "initial": "pending",
     "states": {
       "pending": {},
       "claimed": {},
-      "done": {"closes": true}
+      "done": {
+        "closes": true
+      }
     },
     "transitions": [
-      {"from": "pending", "to": "claimed"},
-      {"from": "claimed", "to": "pending"},
-      {"from": "claimed", "to": "done"}
+      {
+        "from": "pending",
+        "to": "claimed"
+      },
+      {
+        "from": "claimed",
+        "to": "pending"
+      },
+      {
+        "from": "claimed",
+        "to": "done"
+      }
     ],
-    "queue": {"open": "pending", "held": "claimed", "done": "done"}
+    "queue": {
+      "open": "pending",
+      "held": "claimed",
+      "done": "done",
+      "order": {
+        "field": "priority",
+        "values": [
+          "P0",
+          "P1",
+          "P2",
+          "P3",
+          "P4"
+        ]
+      },
+      "filter": [
+        "role"
+      ],
+      "lease_s": 3600
+    }
   },
   "ui": {
     "label": "Work item",
@@ -45,18 +74,56 @@
       "type": "string",
       "mutable": true
     },
+    "body": {
+      "type": "string",
+      "description": "What the work is, and when it is done.",
+      "mutable": true
+    },
     "state": {
       "type": "string",
       "label": "State",
-      "enum": ["pending", "claimed", "done"],
+      "enum": [
+        "pending",
+        "claimed",
+        "done"
+      ],
       "description": "Where the item stands on its queue. The queue writes it: a claim, a release, a settle.",
       "mutable": false
     },
     "priority": {
-      "type": "integer",
+      "type": "string",
       "label": "Priority",
-      "description": "Higher is claimed first; items of one priority are claimed oldest first.",
+      "enum": [
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "description": "P0 is claimed first and P4 last, as the queue's order lists them; items of one priority are claimed oldest first.",
       "mutable": true
+    },
+    "role": {
+      "type": "string",
+      "description": "The principal or group whose queue it is in. A claimer may narrow its claim to one role (the queue's filter).",
+      "mutable": true
+    },
+    "holder": {
+      "type": "string",
+      "description": "Who claimed it: stamped by Mantle when it is claimed, and kept through every later write.",
+      "mutable": false
+    }
+  },
+  "audience": "person",
+  "fields": {
+    "holder": {
+      "on_update": {
+        "stamp": "caller",
+        "when": "state",
+        "to": [
+          "claimed"
+        ]
+      }
     }
   }
 }

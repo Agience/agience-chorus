@@ -200,7 +200,8 @@ export default function PhoneFacet() {
       <TabBar tab={tab} onTab={setTab} inbox={needsYou(feed[0])} />
       {asking && <AskSheet workspaceId={activeWorkspaceId} name={activeWorkspace?.name || 'Workspace'}
                            onAsked={(a) => { setAsking(false); setOpen(a); }} onClose={() => setAsking(false)} />}
-      {open && <ArtifactView artifact={open} place={activeWorkspace?.name || 'Workspace'} onBack={() => setOpen(null)} />}
+      {open && <ArtifactView key={open.id} artifact={open} place={activeWorkspace?.name || 'Workspace'}
+                             onBack={() => setOpen(null)} onOpen={setOpen} />}
     </div>
   );
 }

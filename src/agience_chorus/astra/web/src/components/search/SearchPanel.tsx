@@ -18,16 +18,10 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { getStableArtifactId } from '@/utils/artifact-identifiers';
 import { LayoutGrid, List } from 'lucide-react';
 import { EMPTY_STATE } from '@/constants/strings';
+import NoSearchResults, { type GlobalSearchSourceScope } from './NoSearchResults';
 import { lookUp, notIn, onlyIn, present, toggle, unique } from '@/display-state/lists';
 
-type GlobalSearchSourceScope = 'all' | 'collections' | 'workspaces';
 type SearchViewMode = 'grid' | 'list';
-
-const SCOPE_PLACE: Record<GlobalSearchSourceScope, string> = {
-  all: 'your workspaces and collections',
-  collections: 'your collections',
-  workspaces: 'your workspaces',
-};
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -282,15 +276,7 @@ export function SearchPanel({
             </div>
           )
         ) : searchedFor ? (
-          <div role="status" className="flex flex-col items-center justify-center h-full px-4 text-center text-sm text-gray-500 gap-2">
-            <p className="font-medium break-words max-w-full">{EMPTY_STATE.NO_SEARCH_RESULTS_FOR(searchedFor)}</p>
-            <p className="text-xs break-words max-w-full">
-              {EMPTY_STATE.NO_SEARCH_RESULTS_IN(searchedFor, SCOPE_PLACE[searchedIn])}
-            </p>
-            <p className="text-xs text-gray-400" data-testid="search-no-results-hint">
-              {EMPTY_STATE.NO_SEARCH_RESULTS_HINT(searchedIn !== 'all')}
-            </p>
-          </div>
+          <NoSearchResults query={searchedFor} scope={searchedIn} className="h-full" />
         ) : (
           <div className="flex flex-col items-center justify-center h-full px-4 text-center text-sm text-gray-600 gap-2">
             <p className="font-medium text-gray-700">Nothing here yet</p>

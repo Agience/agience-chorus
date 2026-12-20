@@ -1,5 +1,5 @@
 """What a linked person says in a bound Slack conversation is a conversation in Agience, through iris's
-channel adapter (B-9146).
+channel adapter.
 
 The registry holds a channel binding (a Slack conversation to its collection) and a channel member (a
 Slack user to the Key they made for the assistant, its token sealed to iris). A message from a linked member in a bound conversation
@@ -136,6 +136,7 @@ def test_a_message_lands_once_in_its_thread_collection_and_every_envelope_is_ack
     assert [m["context"]["external_id"] for m in in_first] == ["10.1", "10.2"]
     assert in_first[0]["content"] == "hello there\nsecond line"
     assert in_first[0]["context"]["from"] == PERSON and in_first[0]["context"]["channel"] == "slack"
+    assert in_first[0]["context"]["inbound"] == {"channel": "slack", "via": "slack"}
     assert mantle.writes == {"Bearer gk-person"}, "every message is written on the member's own key"
     assert set(released) == {"key-person"}, "the member's key comes from the Key their link names"
 

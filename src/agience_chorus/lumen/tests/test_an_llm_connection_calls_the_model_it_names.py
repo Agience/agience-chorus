@@ -123,7 +123,7 @@ class Store:
                 secret = url.rsplit("/", 2)[-2]
                 doc = store.docs.get(secret)
                 if not doc:
-                    return MockResponse({}, 403)
+                    return MockResponse({"detail": "iris holds no Read on this credential"}, 403)
                 from prism.trust import sealing
                 content = doc["content"] if isinstance(doc["content"], str) else _json.dumps(doc["content"])
                 from agience_chorus.lumen.connection import PROVIDERS
@@ -194,6 +194,7 @@ async def test_a_caller_who_cannot_use_the_key_is_refused_before_anything_is_sen
             patch.object(_egress, "post", side_effect=AssertionError("nothing is sent")):
         out = json.loads(await L.invoke_connection("conn-1", input="hi"))
     assert "cannot be used on your grant" in out["error"]
+    assert "iris holds no Read on this credential" in out["error"], "Mantle's own reason is told"
 
 
 @pytest.mark.asyncio

@@ -12,9 +12,13 @@ const saved: unknown[][] = [];
 vi.mock('../artifacts', () => ({
   readArtifactVersion: async () => ({ artifact: { content: JSON.stringify(SLIP) }, etag: '"v1"' }),
   updateArtifactAtVersion: async (...args: unknown[]) => { saved.push(args); return { artifact: {}, etag: '"v2"' }; },
+  getArtifact: async (id: string) => {
+    if (id === 'gone') throw new Error('Request failed with status code 404');
+    return { id, name: null, context: JSON.stringify({ title: `Title of ${id}` }) };
+  },
 }));
 
-import { signSlipAtOrigin, signStoredSlip, slipBody, slipDeclining, slipDigest, slipRevoking, slipTerms } from '../slips';
+import { signSlipAtOrigin, signStoredSlip, slipBody, slipDeclining, slipDigest, slipNames, slipRevoking, slipTerms, whenWords } from '../slips';
 
 const SLIP = { grantor: 'person-1', grantee: 'deployment', on: 'release-1', actions: ['invoke', 'read'],
   until: '2026-12-15T14:00:00+00:00', uses: 1, parent: null };
@@ -122,9 +126,26 @@ describe('approve, decline and revoke are slips, as Mantle makes them', () => {
 });
 
 describe('slipTerms', () => {
-  it('says what a slip allows in one sentence', () => {
-    expect(slipTerms(JSON.stringify(SLIP))).toBe(
-      'It lets deployment invoke, read on release-1 until 2026-12-15T14:00:00+00:00, at most 1 times.');
+  // Local times, so the words hold in any zone the suite runs in.
+  const NOW = new Date(2026, 11, 17, 9, 0);
+
+  it('says what a slip allows in one sentence: the artifact by title, the end in local words, once', () => {
+    const until = new Date(2026, 11, 18, 2, 48).toISOString();
+    expect(slipTerms(JSON.stringify({ ...SLIP, until }), { 'release-1': 'Release one' }, NOW)).toBe(
+      'It lets deployment invoke, read on Release one until tomorrow at 02:48, once.');
+    expect(slipTerms(JSON.stringify({ ...SLIP, until, uses: 3 }), {}, NOW)).toBe(
+      'It lets deployment invoke, read on release-1 until tomorrow at 02:48, at most 3 times.');
+  });
+
+  it('says a time today, tomorrow or on a date, never as a UTC stamp', () => {
+    expect(whenWords(new Date(2026, 11, 17, 14, 30).toISOString(), NOW)).toBe('today at 14:30');
+    expect(whenWords(new Date(2026, 11, 25, 8, 5).toISOString(), NOW)).toBe('25 Dec 2026 at 08:05');
+    expect(whenWords('soon', NOW)).toBe('soon');
+  });
+
+  it('finds the titles of what a slip is on, leaving out what it cannot read', async () => {
+    expect(await slipNames(JSON.stringify({ ...SLIP, on: ['a1', 'gone'] }))).toEqual({ a1: 'Title of a1' });
+    expect(await slipNames('not json')).toEqual({});
   });
 
   it('says what a decline and a revoke do', () => {

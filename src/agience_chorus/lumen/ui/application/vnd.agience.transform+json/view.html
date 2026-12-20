@@ -383,7 +383,10 @@ function render() {
     const known = described[i] || {};
     row.innerHTML = `<span class="num">${i + 1}</span><span class="grow"><b></b><div class="muted"></div><div class="links"></div></span>`;
     row.querySelector('b').textContent = s.name || known.operator || 'Step';
-    row.querySelector('.muted').textContent = s.operator_id ? (known.operator || 'an operator you can no longer invoke')
+    // Only a catalog that answered without the operator says it is lost; an unread one says nothing here,
+    // and the reason line says why.
+    row.querySelector('.muted').textContent = s.operator_id
+      ? (known.operator || (loaded ? 'an operator you can no longer invoke' : ''))
       : 'a tool run directly — remove it and add an operator';
     for (const [arg, link] of Object.entries(known.links || {})) {
       const c = document.createElement('span'); c.className = 'chip'; c.textContent = `${arg}: ${link.title || 'an item'}`;

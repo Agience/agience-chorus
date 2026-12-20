@@ -12,9 +12,9 @@ vi.mock('@/registry/content-types', () => ({
 describe('CardTypePickerDialog', () => {
   it('shows each type by name only, with its MIME type as the tooltip', () => {
     render(<CardTypePickerDialog open onOpenChange={() => {}} onSelect={() => {}} />);
-    const agent = screen.getByRole('button', { name: 'Agent' });
+    const agent = screen.getByRole('option', { name: 'Agent' });
     expect(agent.getAttribute('title')).toBe('application/vnd.agience.agent+json');
     expect(screen.queryByText('application/vnd.agience.agent+json')).toBeNull();
-    expect(screen.getByRole('button', { name: 'MCP client' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'MCP client' })).toBeTruthy();
   });
 });
